@@ -49,8 +49,8 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           # The patch the Dockerfiles build with. 1.27.4 fixes GO-2026-6859 (a net/http server crash);
-          # 1.27.0 and 1.27.1 miscount coverage (golang/go#80974). go.work/go.mod name 1.27.3 as the
-          # minimum until nixpkgs ships 1.27.4; see CONTRIBUTING.md.
+          # 1.27.0 and 1.27.1 miscount coverage (golang/go#80974). go.work, the go.mod files and the
+          # flake name the same patch; CONTRIBUTING.md has the upgrade steps.
           go-version: '1.27.4'
           # A PR run can read the default branch's cache but only writes to its own scope, so a
           # fork can't poison what main's runs use.

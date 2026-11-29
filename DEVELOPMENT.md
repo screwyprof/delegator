@@ -12,7 +12,7 @@ If you inspect the repo tree you’ll notice the directories _shout_ their purpo
 
 ## 1 Environment & Tooling
 
-- Go 1.24 – one language version to rule them all
+- Go 1.27 – one language version to rule them all (the exact patch is pinned in `go.work`; [CONTRIBUTING.md](CONTRIBUTING.md) covers upgrades)
 - **Nix flakes + direnv** – `direnv allow && make run` spins up the whole world
 - **Go workspace** – `scraper`, `web`, `pkg`, `migrations` live side-by-side without import hell
 - **Makefile shortcuts** – `make run`, `make check`, `make help` (because nobody remembers long Docker commands)
