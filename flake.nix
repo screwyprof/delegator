@@ -51,11 +51,19 @@
             # code built without optimisation, as delve and -race builds do.
             hardeningDisable = [ "all" ];
 
-            # Register the hook on shell entry so nobody has to remember `make hooks`. Guarded and
-            # quiet: entering the shell must not fail because of it.
+            # Register the git hook on shell entry so nobody has to remember `make hooks`, and
+            # re-register it once it goes stale: pre-commit writes absolute nix-store paths into the
+            # hook (its bash and its python), and after a flake update plus a garbage collection
+            # they vanish, failing every commit with "cannot exec .git/hooks/pre-commit". Guarded
+            # and quiet: entering the shell must not fail because of it.
             shellHook = ''
-              if [ -d .git ] && ! grep -q pre-commit .git/hooks/pre-commit 2>/dev/null; then
-                pre-commit install >/dev/null 2>&1 || true
+              hook=.git/hooks/pre-commit
+              if [ -d .git ]; then
+                shell=$(head -n1 "$hook" 2>/dev/null | sed -n 's/^#!//p' | cut -d' ' -f1)
+                python=$(sed -n 's/^INSTALL_PYTHON=//p' "$hook" 2>/dev/null)
+                if [ ! -x "$shell" ] || [ ! -x "$python" ]; then
+                  pre-commit install --overwrite >/dev/null 2>&1 || true
+                fi
               fi
             '';
           };
