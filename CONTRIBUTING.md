@@ -43,8 +43,10 @@ GO-2026-6859; 1.27.5 fixes four reachable standard-library vulnerabilities). Ren
 steps 2 and 3 are by hand.
 
 1. **What ships**, as soon as the release is out. Renovate updates all of these together in one
-   "go toolchain" branch, and automerges a patch release once CI (which builds, tests and runs
-   govulncheck on the new Go) is green; a new minor opens a pull request instead.
+   "go toolchain" branch, with no release-age wait and outside the weekly schedule, and automerges
+   a patch release once CI (which builds, tests and runs govulncheck on the new Go) is green; a new
+   minor opens a pull request instead. CI fails while the images and `go-version` disagree, so a
+   branch made before Docker Hub has the image waits for it.
    - `Dockerfile.migrator`, `Dockerfile.scraper`, `Dockerfile.web`: the `golang:<version>-alpine`
      builder image.
    - `.github/workflows/ci.yml` and `.github/workflows/vulns.yml`: `go-version`.

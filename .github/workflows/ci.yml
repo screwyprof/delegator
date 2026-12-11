@@ -48,15 +48,25 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          # The patch the Dockerfiles build with. 1.27.5 fixes GO-2026-7038, -7049, -7051 and -7052
-          # (encoding/json and net/http); 1.27.0 and 1.27.1 miscount coverage (golang/go#80974).
-          # go.work, the go.mod files and the flake stay at 1.27.4 until nixpkgs ships 1.27.5:
-          # CONTRIBUTING.md has the upgrade steps.
+          # The patch the Dockerfiles build with (checked below), so tests and govulncheck judge
+          # the Go that ships. Renovate bumps both together; it can run ahead of go.work, the
+          # go.mod files and the flake, which wait on nixpkgs (CONTRIBUTING.md, "Upgrading Go").
           go-version: '1.27.5'
           # A PR run can read the default branch's cache but only writes to its own scope, so a
           # fork can't poison what main's runs use.
           cache: true
           cache-dependency-path: '**/go.sum'
+
+      # Renovate's "go toolchain" group should move the Dockerfiles' builder image and every
+      # workflow's go-version as one, but it drops any half whose release isn't visible yet (a
+      # go.dev release before its Docker Hub image), and a branch that passed would automerge.
+      # This makes such a branch red, so it waits until both halves agree.
+      - name: Check the images and CI use the same Go
+        run: |
+          images=$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine .*/\1/p' Dockerfile.* | sort -u)
+          ci=$(sed -n "s/^ *go-version: '\([0-9.]*\)'$/\1/p" .github/workflows/*.yml | sort -u)
+          echo "images: $images"; echo "ci: $ci"
+          [ -n "$images" ] && [ "$images" = "$ci" ] && [ "$(echo "$images" | wc -l)" -eq 1 ]
 
       # The project's own compose file, so CI runs the same Postgres as `make` does locally
       # (tmpfs, fsync off). A `services:` container couldn't pass those flags. --wait blocks until
