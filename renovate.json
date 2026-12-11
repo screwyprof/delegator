@@ -61,8 +61,22 @@
       "automerge": false
     },
     {
-      "description": "The Go toolchain moves by hand, in coordinated steps Renovate can't make: the Dockerfiles' golang image and the CI workflows' go-version (what ships), go.work and every go.mod (the minimum), and the flake's nixpkgs (the dev shell, which can lag). CONTRIBUTING.md lists the steps. 1.27.0/1.27.1 miscounted coverage (golang/go#80974), and 1.27.4 fixed a net/http crash (GO-2026-6859): the patch is always deliberate.",
-      "matchDepNames": ["go", "golang"],
+      "description": "The Go that ships: the Dockerfiles' golang builder image and the workflows' setup-go go-version, in one branch so they never disagree. Step 1 of CONTRIBUTING.md's Go upgrade, and the step that carries security fixes (GO-2026-6859, GO-2026-7038/7049/7051/7052 were all patch releases). CI builds, tests and runs govulncheck on the new Go itself, so a patch automerges once it is green.",
+      "matchManagers": ["dockerfile", "github-actions"],
+      "matchDepNames": ["golang", "go"],
+      "groupName": "go toolchain"
+    },
+    {
+      "description": "A new Go minor (1.27 -> 1.28) gets a PR: the dev shell's go_1_27 and the go.work/go.mod minimum would have to follow by hand, and a new language version is worth reading about first.",
+      "matchManagers": ["dockerfile", "github-actions"],
+      "matchDepNames": ["golang", "go"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false
+    },
+    {
+      "description": "The go line in go.work and every go.mod stays manual: it is the minimum Go, and it must not pass what the nix dev shell provides, which waits on nixpkgs (steps 2 and 3 in CONTRIBUTING.md).",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
       "enabled": false
     }
   ],
