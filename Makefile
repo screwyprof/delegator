@@ -87,11 +87,11 @@ help: ## Show this help screen
 # root module, so every bump rewrote go.mod. The first run compiles each tool; later runs are
 # cached. The `# renovate:` lines let a bot read pins in a Makefile it would otherwise ignore.
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
-GOLANGCI_VERSION := v2.15.0
+GOLANGCI_VERSION := v2.16.0
 # renovate: datasource=go depName=github.com/nikolaydubina/go-cover-treemap
 TREEMAP_VERSION := v1.5.1
 # renovate: datasource=go depName=golang.org/x/vuln
-GOVULNCHECK_VERSION := v1.9.0
+GOVULNCHECK_VERSION := v1.11.0
 # renovate: datasource=go depName=github.com/screwyprof/prettycov
 PRETTYCOV_VERSION := v0.17.0
 
