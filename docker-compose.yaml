@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: delegator
@@ -17,11 +17,11 @@ services:
       # - Shows system processing full Tezos history (760k+ delegations) in ~0.06s
       #
       # PRODUCTION DEPLOYMENT would use persistent storage:
-      # - postgres_data:/var/lib/postgresql/data  (persistent volume)
+      # - postgres_data:/var/lib/postgresql  (persistent volume)
       # - Remove performance optimizations (fsync=off, etc.)
       # - Add proper backup and monitoring
       - type: tmpfs
-        target: /var/lib/postgresql/data/
+        target: /var/lib/postgresql
     command:
       - "postgres"
       - "-c"
