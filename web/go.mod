@@ -26,8 +26,6 @@ require (
 )
 
 // Local development - point to local directories
-replace github.com/screwyprof/delegator => ../
-
 replace github.com/screwyprof/delegator/pkg => ../pkg
 
 replace github.com/screwyprof/delegator/migrator => ../migrator

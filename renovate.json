@@ -21,11 +21,11 @@
   "automergeType": "branch",
   "ignoreTests": false,
 
-  "postUpdateOptions": ["gomodTidy"],
+  "postUpdateOptions": ["gomodTidyAll"],
 
   "packageRules": [
     {
-      "description": "One update for the whole workspace: the five go.mod files share dependencies (pgx in all of them), which must move together, and x/ modules tag together.",
+      "description": "One update for the whole workspace: the five go.mod files share dependencies (pgx in all of them), which must move together, and x/ modules tag together. gomodTidyAll also tidies the modules that replace an updated one with a local directory: the root has pgx only as an indirect dependency, which Renovate doesn't update itself, and CI fails if make has to tidy it. It needs the local replaces to have no cycle, so no module may replace the root.",
       "matchManagers": ["gomod"],
       "groupName": "go modules"
     },
