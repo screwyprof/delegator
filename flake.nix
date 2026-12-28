@@ -53,11 +53,12 @@
 
             # Register the git hook on shell entry so nobody has to remember `make hooks`. On every entry,
             # not only when missing: the hook names its programs by nix-store path, which a flake update
-            # and a garbage collection leave dangling, failing every commit. Guarded and quiet:
-            # entering the shell must not fail because of it.
+            # and a garbage collection leave dangling, failing every commit. `--overwrite`, because two
+            # shells opening at once can leave a pre-commit.legacy, which also fails every commit.
+            # Guarded and quiet: entering the shell must not fail because of it.
             shellHook = ''
               if [ -d .git ]; then
-                pre-commit install >/dev/null 2>&1 || true
+                pre-commit install --overwrite >/dev/null 2>&1 || true
               fi
             '';
           };
