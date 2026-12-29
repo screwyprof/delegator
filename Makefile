@@ -185,11 +185,14 @@ coverage-svg: coverage ## Generate SVG treemap visualization of coverage
 # Build and Run
 #
 
-# Generic build pattern (bin/<service>)
-bin/%: cmd/%/main.go
+# Generic build pattern (bin/<service>). FORCE, so go build always runs: it knows every package and
+# the version stamp a binary depends on, and its cache makes an unchanged build quick.
+bin/%: FORCE
 	@mkdir -p $(dir $@)
 	@echo -e "$(OK_COLOR)--> Building $* service (version: $(VERSION))$(NO_COLOR)"
 	@go build -trimpath -ldflags "-s -w -X 'main.version=$(VERSION)' -X 'main.date=$(DATE)'" -o $@ ./cmd/$*
+
+FORCE:
 
 build: bin/migrator bin/scraper bin/web ## Build all services
 	@echo -e "$(OK_COLOR)--> All services built$(NO_COLOR)"

@@ -31,7 +31,7 @@ import (
 // testConfig holds the one value here with no production meaning: how long to wait for
 // seeding.
 type testConfig struct {
-	SeedTimeout time.Duration `env:"TEST_SEED_TIMEOUT" envDefault:"5s"`
+	SeedTimeout time.Duration `env:"TEST_SEED_TIMEOUT" envDefault:"30s"`
 }
 
 func newTestConfig() testConfig {
@@ -40,6 +40,9 @@ func newTestConfig() testConfig {
 
 // ErrNegativeCheckpoint rejects a TEST_CHECKPOINT below zero.
 var ErrNegativeCheckpoint = errors.New("demo checkpoint must not be negative")
+
+// ErrSeedingUnfinished means the backfill stopped before it caught up, normally at the seed timeout.
+var ErrSeedingUnfinished = errors.New("demo data seeding didn't finish")
 
 // CreateSeededTestDatabase creates a test database with migrations applied and seeded
 // with realistic demo delegation data (fetched via the real scraper against the real
@@ -172,6 +175,8 @@ func (m *seededMigrator) backfill(ctx context.Context, cancel context.CancelFunc
 	case err := <-resultChan:
 		return err
 	default:
-		return nil
+		// Neither event: ctx ended first. pgtestdb keeps a database that migrated without an error as
+		// the template for later runs, so an empty or partial one must be reported.
+		return fmt.Errorf("%w: %w", ErrSeedingUnfinished, context.Cause(ctx))
 	}
 }

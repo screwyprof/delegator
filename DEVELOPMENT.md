@@ -13,7 +13,7 @@ If you inspect the repo tree you’ll notice the directories _shout_ their purpo
 ## 1 Environment & Tooling
 
 - Go 1.27 – one language version to rule them all (the exact patch is pinned in `go.work`; [CONTRIBUTING.md](CONTRIBUTING.md) covers upgrades)
-- **Nix flakes + direnv** – `direnv allow && make run` spins up the whole world
+- **Nix flakes + direnv** – `cp .envrc.shared .envrc && direnv allow && make run` spins up the whole world (`.envrc` is yours to extend, so git ignores it)
 - **Go workspace** – `scraper`, `web`, `pkg`, `migrations` live side-by-side without import hell
 - **Makefile shortcuts** – `make run`, `make check`, `make help` (because nobody remembers long Docker commands)
 - **12-Factor config** – every knob is an environment variable; `.env` just helps locally
@@ -226,7 +226,7 @@ For the visual crowd, `make coverage-svg` pops up an interactive treemap so you 
 ### 6.3 Running Acceptance Tests: localhost vs. devcontainer
 Acceptance tests (build tag `acceptance`) and `pgtestdb` both need a real Postgres reachable over the network. The only knob that differs between environments is **hostname**, driven by `TEST_DATABASE_URL` (defaults to `localhost:5432`, same convention as `SCRAPER_DATABASE_URL`/`WEB_DATABASE_URL`/`MIGRATOR_DATABASE_URL`; not service-prefixed, since every module's test database setup shares this one setting):
 
-* **On the bare host** (`direnv allow && make check`): `docker compose up -d postgres` publishes `5432` to the host, so the `localhost` default just works.
+* **On the bare host** (`cp .envrc.shared .envrc && direnv allow && make check`): `docker compose up -d postgres` publishes `5432` to the host, so the `localhost` default just works.
 * **Inside the devcontainer**: the `gopher-dev` service is its own container on the Compose network, so `localhost` there means *itself*, not `postgres`. `.devcontainer/docker-compose.yml` overrides every `*_DATABASE_URL` (including `TEST_DATABASE_URL`) to `postgres:5432`, which resolves via Compose's built-in DNS — the same mechanism `docker-compose.yaml` already uses for the `migrator`/`scraper`/`web` service containers.
 
 `migrator/migratortest`'s internal config parses `TEST_DATABASE_URL` (rather than hard-coding `localhost`) so `pgtestdb` picks up whichever host is correct for where the tests are running — no separate configuration or manual overrides needed in either environment. Run acceptance tests with `make test`/`make check`, or directly via `go test -tags=acceptance ./...` per module.
