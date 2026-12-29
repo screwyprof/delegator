@@ -30,7 +30,8 @@ This document captures _what_ the service **must** do (“requirements”) and _
    * Default ordering: **most recent first**.
    * Support optional query parameter `year=YYYY` to filter by calendar year.
    * Implement pagination with a default **page size of 50** and an upper cap of 100.
-   * (nice-to-have) Expose a lightweight **health endpoint** (`/healthz`) that returns 200 OK once the service is ready – useful for container orchestration and local scripts.
+   * (nice-to-have) Expose a lightweight **health endpoint** (`/healthz`) that returns 200 OK while delegations can be read – for people, alerts and local scripts, not for anything that restarts or reroutes.
+   * (nice-to-have) Expose a **readiness endpoint** (`/readyz`) that returns 200 OK once the history has been loaded completely, for a load balancer. The API itself answers before that, with what is loaded so far.
    * (nice-to-have) Provide an **OpenAPI (Swagger) specification** so clients can easily integrate.
 
 3. **Database Schema & Migration**

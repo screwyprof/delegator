@@ -13,15 +13,22 @@ import (
 const HealthRoute = http.MethodGet + " /healthz"
 
 // healthTimeout bounds the database ping, so a hung database reads as unhealthy rather than
-// hanging the probe.
+// hanging the check.
 const healthTimeout = 2 * time.Second
 
-// Pinger reports whether a dependency answers; a *pgxpool.Pool is one.
+// Pinger reports whether a dependency can do its job; *pgxstore.DelegationsFinder is one.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// Health serves GET /healthz: 200 while the database answers, 503 while it doesn't.
+// statusBody is what the health check and the readiness probe answer on success.
+type statusBody struct {
+	Status string `json:"status"`
+}
+
+// Health serves GET /healthz: 200 while delegations can be read, 503 while they can't. It is for people
+// and alerts to see that something is wrong. It is no liveness probe, as restarting this service can't
+// repair the database, and no readiness probe, which is Ready.
 type Health struct {
 	db Pinger
 }
@@ -36,7 +43,7 @@ func (h *Health) AddRoutes(m *http.ServeMux) {
 	m.Handle(HealthRoute, httpkit.HandlerFunc(h.Check))
 }
 
-// Check pings the database. The cause of a failure is logged by the middleware, never sent.
+// Check pings the store. The cause of a failure is logged by the middleware, never sent.
 func (h *Health) Check(_ http.ResponseWriter, r *http.Request) http.HandlerFunc {
 	ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
 	defer cancel()
@@ -45,5 +52,5 @@ func (h *Health) Check(_ http.ResponseWriter, r *http.Request) http.HandlerFunc 
 		return httpkit.JSONError(api.ServiceUnavailable(err))
 	}
 
-	return httpkit.JSON(map[string]string{"status": "ok"})
+	return httpkit.JSON(statusBody{Status: "ok"})
 }

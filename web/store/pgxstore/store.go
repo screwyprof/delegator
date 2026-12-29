@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/screwyprof/delegator/web/store/dbrow"
@@ -18,7 +19,11 @@ import (
 // Sentinel errors for store operations.
 var (
 	ErrQueryFailed = errors.New("delegation query failed")
+	ErrNotReady    = errors.New("delegations table can't be read")
 )
+
+// undefinedTable is the SQLSTATE for a query on a table that doesn't exist.
+const undefinedTable = "42P01"
 
 // DelegationsFinder implements delegation querying using pgx.
 type DelegationsFinder struct {
@@ -28,6 +33,36 @@ type DelegationsFinder struct {
 // New creates a PostgreSQL delegations finder over pool. The caller owns pool and closes it.
 func New(pool *pgxpool.Pool) *DelegationsFinder {
 	return &DelegationsFinder{pool: pool}
+}
+
+// Ping reports whether delegations can be read, which takes more than a database that answers: the table
+// is missing until the migrator has run. An empty table is fine.
+func (f *DelegationsFinder) Ping(ctx context.Context) error {
+	if _, err := f.pool.Exec(ctx, "SELECT FROM delegations LIMIT 1"); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotReady, err)
+	}
+
+	return nil
+}
+
+// CaughtUp reports whether the scraper has loaded the whole history into this database once. A
+// database without tables is a new one, so that is a no rather than an error.
+func (f *DelegationsFinder) CaughtUp(ctx context.Context) (bool, error) {
+	var caughtUp bool
+
+	err := f.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM scraper_checkpoint WHERE caught_up_at IS NOT NULL)").
+		Scan(&caughtUp)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == undefinedTable {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrQueryFailed, err)
+	}
+
+	return caughtUp, nil
 }
 
 // FindDelegations queries delegations based on the provided criteria

@@ -123,7 +123,8 @@ func run() error {
 	store := pgxstore.New(db)
 	mux := http.NewServeMux()
 	handler.NewTezosGetDelegations(store, handler.WithPublicURL(&cfg.PublicURL)).AddRoutes(mux)
-	handler.NewHealth(db).AddRoutes(mux)
+	handler.NewHealth(store).AddRoutes(mux)
+	handler.NewReady(store).AddRoutes(mux)
 
 	addr := net.JoinHostPort(cfg.HTTPHost, cfg.HTTPPort)
 	server := newServer(addr, logger.NewMiddleware(log)(mux))

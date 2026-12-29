@@ -89,6 +89,26 @@ func TestStore(t *testing.T) {
 		assert.Zero(t, countDelegations(t, db), "rows and checkpoint must commit together or not at all")
 	})
 
+	t.Run("it records the first complete load without touching the checkpoint", func(t *testing.T) {
+		t.Parallel()
+
+		store, db := newStore(t)
+		require.NoError(t, store.SaveBatch(t.Context(), delegations(101)))
+
+		caughtUpAt := func() time.Time {
+			require.NoError(t, store.MarkCaughtUp(t.Context()))
+
+			var at time.Time
+			require.NoError(t, db.QueryRow(t.Context(), "SELECT caught_up_at FROM scraper_checkpoint").Scan(&at))
+
+			return at
+		}
+
+		first := caughtUpAt()
+		assert.Equal(t, first, caughtUpAt(), "a later backfill must not move it")
+		assertCheckpoint(t, store, 4500101)
+	})
+
 	t.Run("it does nothing for an empty batch", func(t *testing.T) {
 		t.Parallel()
 

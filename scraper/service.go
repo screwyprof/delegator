@@ -224,7 +224,8 @@ func (s *Service) poll(ctx context.Context) {
 	}
 }
 
-// syncBatch fetches the next batch of final blocks, saves it atomically, and returns sync result.
+// syncBatch fetches the next batch of final blocks and saves it atomically. An empty one means the store
+// has caught up, which it records.
 func (s *Service) syncBatch(ctx context.Context, chunkSize uint64) (SyncResult, error) {
 	// respect cancellation
 	select {
@@ -244,6 +245,11 @@ func (s *Service) syncBatch(ctx context.Context, chunkSize uint64) (SyncResult, 
 	}
 
 	if len(batch) == 0 {
+		// Polling records it too: the database may have been replaced by an empty one since the backfill.
+		if err := s.store.MarkCaughtUp(ctx); err != nil {
+			return SyncResult{}, fmt.Errorf("%w: %w", ErrMarkCaughtUp, err)
+		}
+
 		return SyncResult{Count: 0, CheckpointLevel: checkpoint}, nil
 	}
 

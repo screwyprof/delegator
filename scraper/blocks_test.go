@@ -3,6 +3,7 @@ package scraper_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,6 +84,49 @@ func TestServiceIgnoresUnfinalBlocksOfALaggingServer(t *testing.T) {
 	// Assert
 	assert.Equal(t, []int64{1, 2}, store.ids())
 	assert.Equal(t, int64(102), store.level)
+}
+
+// The web API counts as ready once this is recorded, so it has to come after everything is stored, and a
+// failure to record it is retried. A database that is replaced by an empty one while the scraper runs
+// gets it too, when polling has filled it again.
+func TestServiceRecordsACompleteLoad(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	chain := newFakeChain(t, 200, at(100, 1), at(101, 2), at(102, 3))
+	store := &replacedStore{failMark: true, loaded: make(chan int, 2)}
+	svc := scraper.NewService(chain.client(), store,
+		scraper.WithChunkSize(1), scraper.WithPollInterval(time.Millisecond))
+
+	// Act
+	ctx, cancel := context.WithCancel(t.Context())
+	events, done := svc.Start(ctx)
+	failures := make(chan error, 1)
+	closeSub := scraper.NewSubscriber(events,
+		scraper.OnBackfillError(func(e scraper.BackfillError) { failures <- e.Err }))
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		closeSub()
+	})
+
+	// Assert
+	for _, phase := range []string{"backfill", "polling"} {
+		select {
+		case loaded := <-store.loaded:
+			assert.Equal(t, 3, loaded, phase)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s never recorded a complete load", phase)
+		}
+	}
+
+	select {
+	case err := <-failures:
+		require.ErrorIs(t, err, scraper.ErrMarkCaughtUp)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failure to record it was not reported")
+	}
 }
 
 // A mistyped starting level would otherwise look like having caught up.
@@ -272,6 +317,8 @@ func (s *recordingStore) SaveBatch(_ context.Context, batch []scraper.Delegation
 	return nil
 }
 
+func (s *recordingStore) MarkCaughtUp(context.Context) error { return nil }
+
 func (s *recordingStore) ids() []int64 {
 	var ids []int64
 
@@ -282,4 +329,31 @@ func (s *recordingStore) ids() []int64 {
 	}
 
 	return ids
+}
+
+var errStoreDown = errors.New("store down")
+
+// replacedStore becomes an empty one each time a complete load has been recorded.
+type replacedStore struct {
+	recordingStore
+
+	failMark bool     // fail the next MarkCaughtUp
+	loaded   chan int // delegations stored each time it succeeds
+}
+
+func (s *replacedStore) MarkCaughtUp(context.Context) error {
+	if s.failMark {
+		s.failMark = false
+
+		return errStoreDown
+	}
+
+	select {
+	case s.loaded <- len(s.ids()):
+	default: // the test has seen enough
+	}
+
+	s.recordingStore = recordingStore{}
+
+	return nil
 }

@@ -38,7 +38,8 @@ services:
       - "-c"
       - "max_connections=1000"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U delegator -d delegator"]
+      # Over TCP: while a new database is being set up, Postgres answers on its socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U delegator -d delegator"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -103,7 +104,9 @@ services:
     depends_on:
       scraper:
         condition: service_started
-    # /healthz pings the database. The image is scratch (no curl), so the binary checks itself.
+    # Shows in `docker ps` whether delegations can be read; Compose does nothing else with it. Swarm would
+    # restart the container over it, which can't repair a database. The image is scratch (no curl), so the
+    # binary checks itself.
     healthcheck:
       test: ["CMD", "/web", "healthcheck"]
       interval: 10s

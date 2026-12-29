@@ -682,6 +682,8 @@ func (m *mockStore) SaveBatch(ctx context.Context, batch []scraper.Delegation) e
 	return nil
 }
 
+func (m *mockStore) MarkCaughtUp(context.Context) error { return nil }
+
 // Event capture types for testing
 
 type capturedBackfillEvents struct {
