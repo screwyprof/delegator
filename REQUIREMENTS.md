@@ -23,7 +23,7 @@ This document captures _what_ the service **must** do (“requirements”) and _
      * `level` (block height)
    * Back-fill **all historical data since 2018** on first run, then continue **live polling** indefinitely.
    * Ensure **exactly-once** persistence (no duplicates after restarts).
-   * Maintain a **checkpoint** (last processed delegation ID) so the collector resumes seamlessly after restarts or crashes.
+   * Maintain a **checkpoint** (the last block whose delegations are all stored) so the collector resumes seamlessly after restarts or crashes.
 
 2. **Public API (“Web”)**
    * Expose `GET /xtz/delegations` that returns the recorded delegations as JSON.

@@ -15,6 +15,7 @@ var (
 	ErrCheckpointRetrieval = errors.New("checkpoint retrieval failed")
 	ErrAPIRequestFailed    = errors.New("API request failed")
 	ErrSaveBatchFailed     = errors.New("save batch failed")
+	ErrBlockTooLarge       = errors.New("block has more delegations than one request returns")
 )
 
 // Default configuration values.
@@ -27,20 +28,22 @@ const (
 // ---------------------------------------.
 type Client interface {
 	GetDelegations(ctx context.Context, req tzkt.DelegationsRequest) ([]tzkt.Delegation, error)
+	// HeadLevel returns the level of the newest block.
+	HeadLevel(ctx context.Context) (int64, error)
 }
 
 // Store provides persistence operations for delegation data.
 type Store interface {
-	// LastProcessedID returns the ID of the last processed delegation
-	LastProcessedID(ctx context.Context) (int64, error)
-	// SaveBatch saves a batch of delegations. It update the last checkpoint.
+	// LastProcessedLevel returns the level of the last block whose delegations are all stored.
+	LastProcessedLevel(ctx context.Context) (int64, error)
+	// SaveBatch saves a batch of whole blocks, ordered by level, and moves the checkpoint to its last level.
 	SaveBatch(ctx context.Context, delegations []Delegation) error
 }
 
 // SyncResult contains the results of a sync batch operation.
 type SyncResult struct {
-	Count        int
-	CheckpointID int64
+	Count           int
+	CheckpointLevel int64
 }
 
 // Clock abstracts time for production and testing
@@ -59,17 +62,17 @@ type BackfillDone struct {
 	Duration       time.Duration
 }
 
-// BackfillStarted reports the backfill beginning from CheckpointID, the last stored delegation.
+// BackfillStarted reports the backfill beginning from CheckpointLevel, the last stored block.
 type BackfillStarted struct {
-	StartedAt    time.Time
-	CheckpointID int64
+	StartedAt       time.Time
+	CheckpointLevel int64
 }
 
 // BackfillSyncCompleted reports one backfill batch stored, and the checkpoint it advanced to.
 type BackfillSyncCompleted struct {
-	Fetched      int
-	CheckpointID int64
-	ChunkSize    uint64
+	Fetched         int
+	CheckpointLevel int64
+	ChunkSize       uint64
 }
 
 // BackfillError reports a failed backfill step; it is retried from the checkpoint after one poll
@@ -80,9 +83,9 @@ type BackfillError struct {
 
 // PollingSyncCompleted reports one polling cycle, including cycles that found nothing new.
 type PollingSyncCompleted struct {
-	Fetched      int
-	CheckpointID int64
-	ChunkSize    uint64
+	Fetched         int
+	CheckpointLevel int64
+	ChunkSize       uint64
 }
 
 // PollingStarted reports polling beginning, one cycle per Interval.

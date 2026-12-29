@@ -18,12 +18,13 @@ import (
 const (
 	defaultLimit     = 100
 	delegationsPath  = "/v1/operations/delegations"
+	headPath         = "/v1/head"
 	queryParamLimit  = "limit"
 	queryParamSelect = "select"
-	// Pin ascending id order instead of relying on TzKT's default: with id.gt + limit only
-	// ascending order returns the next contiguous batch, and callers checkpoint on the last id.
+	// Pin ascending level order instead of relying on TzKT's default: with level.gt + limit only
+	// ascending order returns the next contiguous batch, and callers checkpoint on the last level.
 	queryParamSortAsc = "sort.asc"
-	sortByID          = "id"
+	sortByLevel       = "level"
 	// TzKT also returns operations that were included in a block but failed, or were undone or never
 	// run because another one in their batch failed. None of those changed a delegation.
 	queryParamStatus = "status"
@@ -31,6 +32,9 @@ const (
 	// Select only necessary fields to minimize payload.
 	defaultSelectFields = "id,timestamp,amount,sender,level"
 )
+
+// MaxLimit is the most delegations TzKT returns per request; it answers a larger limit with 400.
+const MaxLimit = 10000
 
 // Sentinel errors for different failure modes.
 var (
@@ -54,11 +58,12 @@ func NewClient(httpClient *http.Client, baseURL string) *Client {
 	}
 }
 
-// DelegationsRequest selects a batch of delegations. Paging is by id only (id.gt): the stable,
-// stateless keyset the scraper resumes from; offsets shift as new delegations arrive.
+// DelegationsRequest selects a batch of delegations by block level, the one position in the chain
+// that stays put: offsets shift as delegations arrive, and TzKT has renumbered its ids more than once.
 type DelegationsRequest struct {
-	Limit         uint64
-	IDGreaterThan *int64 // id.gt filter
+	Limit            uint64
+	LevelGreaterThan *int64 // level.gt filter
+	LevelAtMost      *int64 // level.le filter
 }
 
 // Delegation represents a Tezos delegation from Tzkt API.
@@ -76,14 +81,38 @@ type Delegation struct {
 func (c *Client) GetDelegations(ctx context.Context, req DelegationsRequest) ([]Delegation, error) {
 	req.Limit = effectiveLimit(req.Limit)
 
-	httpReq, err := c.buildRequest(ctx, req)
-	if err != nil {
+	var delegations []Delegation
+	if err := c.getJSON(ctx, c.buildDelegationsURL(req), &delegations); err != nil {
 		return nil, err
+	}
+
+	return delegations, nil
+}
+
+// HeadLevel returns the level of the newest block TzKT has indexed.
+func (c *Client) HeadLevel(ctx context.Context) (int64, error) {
+	var head struct {
+		Level int64 `json:"level"`
+	}
+
+	if err := c.getJSON(ctx, c.baseURL+headPath, &head); err != nil {
+		return 0, err
+	}
+
+	return head.Level, nil
+}
+
+// getJSON requests fullURL and decodes the response into out, with a distinct error for each way
+// that can fail.
+func (c *Client) getJSON(ctx context.Context, fullURL string, out any) error {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMalformedRequest, err)
 	}
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrHTTPRequestFailed, err)
+		return fmt.Errorf("%w: %w", ErrHTTPRequestFailed, err)
 	}
 	defer func() {
 		// Drain response body to enable connection reuse
@@ -92,15 +121,14 @@ func (c *Client) GetDelegations(ctx context.Context, req DelegationsRequest) ([]
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
+		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
 	}
 
-	var delegations []Delegation
-	if err := json.NewDecoder(resp.Body).Decode(&delegations); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrMalformedResponseBody, err)
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("%w: %w", ErrMalformedResponseBody, err)
 	}
 
-	return delegations, nil
+	return nil
 }
 
 func effectiveLimit(limit uint64) uint64 {
@@ -111,27 +139,20 @@ func effectiveLimit(limit uint64) uint64 {
 	return limit
 }
 
-func (c *Client) buildRequest(ctx context.Context, req DelegationsRequest) (*http.Request, error) {
-	fullURL := c.buildDelegationsURL(req)
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrMalformedRequest, err)
-	}
-
-	return httpReq, nil
-}
-
 func (c *Client) buildDelegationsURL(req DelegationsRequest) string {
 	params := url.Values{}
 	params.Set(queryParamLimit, strconv.FormatUint(req.Limit, 10))
 	params.Set(queryParamSelect, defaultSelectFields)
-	params.Set(queryParamSortAsc, sortByID)
+	params.Set(queryParamSortAsc, sortByLevel)
 	params.Set(queryParamStatus, statusApplied)
 
 	// Add filtering parameters
-	if req.IDGreaterThan != nil {
-		params.Set("id.gt", strconv.FormatInt(*req.IDGreaterThan, 10))
+	if req.LevelGreaterThan != nil {
+		params.Set("level.gt", strconv.FormatInt(*req.LevelGreaterThan, 10))
+	}
+
+	if req.LevelAtMost != nil {
+		params.Set("level.le", strconv.FormatInt(*req.LevelAtMost, 10))
 	}
 
 	return fmt.Sprintf("%s%s?%s", c.baseURL, delegationsPath, params.Encode())

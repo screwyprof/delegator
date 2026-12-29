@@ -25,13 +25,13 @@ func TestStore(t *testing.T) {
 
 		store, _ := newStore(t)
 
-		id, err := store.LastProcessedID(t.Context())
+		id, err := store.LastProcessedLevel(t.Context())
 
 		require.NoError(t, err)
 		assert.Zero(t, id)
 	})
 
-	t.Run("it saves a batch and moves the checkpoint to its last id", func(t *testing.T) {
+	t.Run("it saves a batch and moves the checkpoint to its last level", func(t *testing.T) {
 		t.Parallel()
 
 		store, db := newStore(t)
@@ -39,7 +39,7 @@ func TestStore(t *testing.T) {
 		require.NoError(t, store.SaveBatch(t.Context(), delegations(101, 102, 103)))
 
 		assert.Equal(t, int64(3), countDelegations(t, db))
-		assertCheckpoint(t, store, 103)
+		assertCheckpoint(t, store, 4500103)
 	})
 
 	t.Run("it ignores delegations it already has when a batch is delivered again", func(t *testing.T) {
@@ -54,7 +54,22 @@ func TestStore(t *testing.T) {
 		// Assert
 		require.NoError(t, err)
 		assert.Equal(t, int64(3), countDelegations(t, db), "102 must not be stored twice")
-		assertCheckpoint(t, store, 103)
+		assertCheckpoint(t, store, 4500103)
+	})
+
+	t.Run("it keeps a new delegation whose id a stored one had before TzKT renumbered", func(t *testing.T) {
+		t.Parallel()
+
+		store, db := newStore(t)
+		require.NoError(t, store.SaveBatch(t.Context(), delegations(101)))
+
+		// Act: a later block, the same id
+		later := delegations(101)
+		later[0].Level++
+
+		// Assert
+		require.NoError(t, store.SaveBatch(t.Context(), later))
+		assert.Equal(t, int64(2), countDelegations(t, db))
 	})
 
 	t.Run("it stores nothing when the checkpoint can't be updated", func(t *testing.T) {
@@ -123,7 +138,7 @@ func countDelegations(t *testing.T, db *pgxpool.Pool) int64 {
 func assertCheckpoint(t *testing.T, store *pgxstore.Store, want int64) {
 	t.Helper()
 
-	got, err := store.LastProcessedID(t.Context())
+	got, err := store.LastProcessedLevel(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, want, got, "checkpoint")
 }

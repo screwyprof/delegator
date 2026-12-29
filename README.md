@@ -41,23 +41,25 @@ Acceptance tests connect via `TEST_DATABASE_URL` (default: `localhost:5432`, mat
 A sneak peek at the logs tail:  `docker compose logs -f <service>`:
 ### Scraper
 ```bash
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Starting delegation scraper service" chunkSize=1000 version=main-029fe52 date=2025-07-20T12:38:28Z
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Backfill started" startedAt="20.07.2025 12:38:38" checkpointID=1939557726552064
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Backfill batch completed" fetched=1000 checkpointID=1954423887626240 chunkSize=1000
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Backfill batch completed" fetched=471 checkpointID=1958496128991232 chunkSize=1000
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Backfill completed" totalProcessed=1471 duration=290.905337ms
-scraper-1  | time="20.07.2025 12:38:38" level=INFO msg="Polling started" interval=10s
-scraper-1  | time="20.07.2025 12:38:48" level=INFO msg="Polling cycle completed, no new records"
+scraper-1  | time="29.12.2026 12:24:05" level=INFO msg="Starting delegation scraper service" chunkSize=1000 version=main date=2026-12-29T12:00:00Z
+scraper-1  | time="29.12.2026 12:24:05" level=INFO msg="Backfill started" startedAt="29.12.2026 12:24:05" checkpointLevel=9532510
+scraper-1  | time="29.12.2026 12:24:06" level=INFO msg="Backfill batch completed" fetched=999 checkpointLevel=9605764 chunkSize=1000
+scraper-1  | time="29.12.2026 12:24:06" level=INFO msg="Backfill batch completed" fetched=999 checkpointLevel=9635669 chunkSize=1000
+...
+scraper-1  | time="29.12.2026 12:24:11" level=INFO msg="Backfill batch completed" fetched=401 checkpointLevel=16450662 chunkSize=1000
+scraper-1  | time="29.12.2026 12:24:11" level=INFO msg="Backfill completed" totalProcessed=28368 duration=5.523767933s
+scraper-1  | time="29.12.2026 12:24:11" level=INFO msg="Polling started" interval=10s
+scraper-1  | time="29.12.2026 12:24:21" level=INFO msg="Polling cycle completed, no new records"
 ```
 
 ### Migrator
 ```bash
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Starting database migrator service" migrationsDir=/migrations initialCheckpoint=1939557726552064 version=main-029fe52 date=2025-07-20T12:38:28Z
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Applying database migrations"
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Database migrations applied successfully"
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Initializing checkpoint" checkpoint=1939557726552064
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Checkpoint initialized successfully"
-migrator-1  | time="20.07.2025 12:38:37" level=INFO msg="Database migrator completed successfully"
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Starting database migrator service" migrationsDir=/migrations initialCheckpoint=9532510 version=main date=2026-12-29T12:00:00Z
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Applying database migrations"
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Database migrations applied successfully"
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Initializing checkpoint" checkpoint=9532510
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Checkpoint initialized successfully"
+migrator-1  | time="29.12.2026 12:24:05" level=INFO msg="Database migrator completed successfully"
 ```
 
 ### Web

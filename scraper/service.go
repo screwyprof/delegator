@@ -3,11 +3,17 @@ package scraper
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/screwyprof/delegator/pkg/clock"
 	"github.com/screwyprof/delegator/pkg/tzkt"
 )
+
+// finalityDepth is how many blocks must follow a block before it is final. Tezos can still replace the
+// newest two, and TzKT then gives their delegations new ids, so reading them would store copies of
+// delegations that moved and miss others.
+const finalityDepth = 2
 
 // Option configures the Service
 // ------------------------------------------------.
@@ -106,14 +112,14 @@ func (s *Service) run(ctx context.Context) {
 func (s *Service) backfill(ctx context.Context) bool {
 	start := s.clock.Now()
 
-	startingCheckpointID, ok := s.startingCheckpoint(ctx)
+	startingLevel, ok := s.startingCheckpoint(ctx)
 	if !ok {
 		return false
 	}
 
 	s.events <- BackfillStarted{
-		StartedAt:    start,
-		CheckpointID: startingCheckpointID,
+		StartedAt:       start,
+		CheckpointLevel: startingLevel,
 	}
 
 	var total int64
@@ -135,9 +141,9 @@ func (s *Service) backfill(ctx context.Context) bool {
 		total += int64(result.Count)
 
 		s.events <- BackfillSyncCompleted{
-			Fetched:      result.Count,
-			CheckpointID: result.CheckpointID,
-			ChunkSize:    s.chunkSize,
+			Fetched:         result.Count,
+			CheckpointLevel: result.CheckpointLevel,
+			ChunkSize:       s.chunkSize,
 		}
 	}
 
@@ -153,9 +159,9 @@ func (s *Service) backfill(ctx context.Context) bool {
 // other backfill step. It reports false only when ctx is cancelled.
 func (s *Service) startingCheckpoint(ctx context.Context) (int64, bool) {
 	for {
-		id, err := s.store.LastProcessedID(ctx)
+		level, err := s.store.LastProcessedLevel(ctx)
 		if err == nil {
-			return id, true
+			return level, true
 		}
 
 		if !s.reportAndWait(ctx, BackfillError{Err: fmt.Errorf("%w: %w", ErrCheckpointRetrieval, err)}) {
@@ -206,15 +212,15 @@ func (s *Service) poll(ctx context.Context) {
 
 			// Always emit polling sync completed event
 			s.events <- PollingSyncCompleted{
-				Fetched:      result.Count,
-				CheckpointID: result.CheckpointID,
-				ChunkSize:    s.chunkSize,
+				Fetched:         result.Count,
+				CheckpointLevel: result.CheckpointLevel,
+				ChunkSize:       s.chunkSize,
 			}
 		}
 	}
 }
 
-// syncBatch fetches the next batch, saves it atomically, and returns sync result.
+// syncBatch fetches the next batch of final blocks, saves it atomically, and returns sync result.
 func (s *Service) syncBatch(ctx context.Context, chunkSize uint64) (SyncResult, error) {
 	// respect cancellation
 	select {
@@ -223,43 +229,83 @@ func (s *Service) syncBatch(ctx context.Context, chunkSize uint64) (SyncResult, 
 	default:
 	}
 
-	// load checkpoint
-	checkpointID, err := s.store.LastProcessedID(ctx)
+	checkpoint, err := s.store.LastProcessedLevel(ctx)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("%w: %w", ErrCheckpointRetrieval, err)
 	}
 
-	// fetch using checkpoint
-	req := tzkt.DelegationsRequest{
-		Limit:         chunkSize,
-		IDGreaterThan: &checkpointID,
-	}
-
-	batch, err := s.api.GetDelegations(ctx, req)
+	head, err := s.api.HeadLevel(ctx)
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("%w: %w", ErrAPIRequestFailed, err)
 	}
 
-	if len(batch) == 0 {
-		return SyncResult{Count: 0, CheckpointID: checkpointID}, nil
+	batch, err := s.nextBlocks(ctx, checkpoint, head-finalityDepth, chunkSize)
+	if err != nil {
+		return SyncResult{}, err
 	}
 
-	// Convert API delegations to domain delegations
-	domainDelegations := convertTzktDelegations(batch)
+	// The checkpoint stays put rather than moving to the final level: TzKT may answer the two requests
+	// from replicas that are not equally up to date, and blocks this one doesn't have yet would be skipped.
+	if len(batch) == 0 {
+		return SyncResult{Count: 0, CheckpointLevel: checkpoint}, nil
+	}
 
 	// save batch; store updates checkpoint internally
-	err = s.store.SaveBatch(ctx, domainDelegations)
-	if err != nil {
+	if err := s.store.SaveBatch(ctx, convertTzktDelegations(batch)); err != nil {
 		return SyncResult{}, fmt.Errorf("%w: %w", ErrSaveBatchFailed, err)
 	}
 
-	// Return the count and new checkpoint ID (highest ID in the batch)
-	newCheckpointID := domainDelegations[len(domainDelegations)-1].ID
-
 	return SyncResult{
-		Count:        len(batch),
-		CheckpointID: newCheckpointID,
+		Count:           len(batch),
+		CheckpointLevel: batch[len(batch)-1].Level,
 	}, nil
+}
+
+// nextBlocks returns the next delegations after level after and up to level upTo, always whole blocks:
+// the checkpoint moves past the last one returned, so a partial block would lose its remainder.
+func (s *Service) nextBlocks(ctx context.Context, after, upTo int64, limit uint64) ([]tzkt.Delegation, error) {
+	batch, err := s.fetch(ctx, after, upTo, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	if uint64(len(batch)) < limit {
+		return batch, nil
+	}
+
+	// A full page may stop in the middle of its last block, so leave that block for the next batch.
+	lastLevel := batch[len(batch)-1].Level
+	whole := slices.IndexFunc(batch, func(d tzkt.Delegation) bool { return d.Level == lastLevel })
+
+	if whole > 0 {
+		return batch[:whole], nil
+	}
+
+	// One block fills the page: fetch just that block, with the largest page TzKT serves.
+	batch, err = s.fetch(ctx, after, lastLevel, tzkt.MaxLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(batch) >= tzkt.MaxLimit {
+		return nil, fmt.Errorf("%w: level %d", ErrBlockTooLarge, lastLevel)
+	}
+
+	return batch, nil
+}
+
+// fetch requests one page of delegations with after < level <= upTo.
+func (s *Service) fetch(ctx context.Context, after, upTo int64, limit uint64) ([]tzkt.Delegation, error) {
+	batch, err := s.api.GetDelegations(ctx, tzkt.DelegationsRequest{
+		Limit:            limit,
+		LevelGreaterThan: &after,
+		LevelAtMost:      &upTo,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAPIRequestFailed, err)
+	}
+
+	return batch, nil
 }
 
 // convertTzktDelegations converts API delegations to domain delegations.

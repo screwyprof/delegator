@@ -82,10 +82,11 @@ Polling Phase: Continuous monitoring for new delegations
 ```
 
 **Key Features**:
-- **Unified pagination**: `id.gt` filter for both backfill and live polling
+- **Unified pagination**: `level.gt` filter for both backfill and live polling. Batches are whole blocks, so the checkpoint never points into the middle of one
+- **Final blocks only**: reads stop two blocks behind the newest one (about 12 seconds), since Tezos can still replace those
 - **Event streaming**: Lifecycle events enable observability, testing, and custom integrations
 - **Chunked processing**: Configurable batch sizes (default: 10k records)
-- **Checkpointing**: Resumable operations via last processed ID
+- **Checkpointing**: Resumable operations via the last stored block level. Levels never change, unlike TzKT ids, which have been renumbered more than once
 - **Error handling**: Graceful failure with specific error categorization
 - **Subscriber pattern**: Composable event handling for logging, monitoring, or custom actions
 - **Pure business logic**: Event emission separates concerns from logging infrastructure
@@ -119,19 +120,20 @@ GET /xtz/delegations?per_page=50&year=2025&after=<cursor from rel="next">
 ```sql
 -- Core delegation data
 CREATE TABLE delegations (
-    id BIGINT PRIMARY KEY,                   -- TzKT delegation ID
+    id BIGINT,                               -- TzKT delegation ID; TzKT may renumber these
     timestamp TIMESTAMP WITH TIME ZONE,      -- Operation timestamp  
     amount BIGINT,                           -- Amount in mutez
     delegator TEXT,                          -- Sender address
     level BIGINT,                            -- Block height
     year INTEGER,                            -- Extracted for filtering
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (level, id)
 );
 
 -- Resumable processing checkpoint
 CREATE TABLE scraper_checkpoint (
     single_row BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (single_row = TRUE),
-    last_id BIGINT NOT NULL
+    last_level BIGINT NOT NULL               -- Last block whose delegations are all stored
 );
 
 -- Pagination sort key (timestamp DESC, id DESC), unfiltered and per year. Covering the full

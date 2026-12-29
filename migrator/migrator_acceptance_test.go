@@ -76,6 +76,41 @@ func TestMigration003RecoversFromAnInterruptedIndexBuild(t *testing.T) {
 	assert.True(t, valid, "the retry should rebuild the INVALID index, not keep it")
 }
 
+// Migration 004 changes what the checkpoint means, from a TzKT id to a block level. Read as a level, a
+// kept id would stop the scraper for good, so a used database starts over.
+func TestMigration004StartsTheSyncOver(t *testing.T) {
+	t.Parallel()
+
+	// Arrange: a database in use before 004
+	pool := migratortest.CreateTestDatabase(t, pgtestdb.NoopMigrator{})
+	t.Cleanup(pool.Close)
+
+	db := stdlib.OpenDBFromPool(pool)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	ctx := t.Context()
+	require.NoError(t, migrator.ApplyMigrationsDB(ctx, db, migrationsUpTo(t, "003")))
+
+	_, err := pool.Exec(ctx, "INSERT INTO scraper_checkpoint (last_id) VALUES (1939557726552064)")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO delegations (id, timestamp, amount, delegator, level, year)
+		VALUES (1939557726552064, now(), 1, 'tz1Test', 9532510, 2025)`)
+	require.NoError(t, err)
+
+	// Act
+	require.NoError(t, migrator.ApplyMigrationsDB(ctx, db, "migrations"))
+	require.NoError(t, migrator.InitializeCheckpoint(ctx, pool, 42))
+
+	// Assert
+	var level, stored int64
+
+	require.NoError(t, pool.QueryRow(ctx, "SELECT last_level FROM scraper_checkpoint").Scan(&level))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM delegations").Scan(&stored))
+	assert.Equal(t, int64(42), level, "the old checkpoint must not survive")
+	assert.Zero(t, stored)
+}
+
 // migrationsUpTo copies the migrations whose names sort at or before prefix into a temp dir.
 func migrationsUpTo(t *testing.T, prefix string) string {
 	t.Helper()
