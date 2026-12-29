@@ -14,7 +14,8 @@ if [ -f "/etc/zsh/zshrc" ]; then
     echo 'eval "$(direnv hook zsh)"' | sudo tee -a /etc/zsh/zshrc > /dev/null
 fi
 
-# Automatically allow the workspace .envrc if it exists
-if [ -f "/workspaces/.envrc" ]; then
-    direnv allow /workspaces/.envrc
+# Load the flake's tools (Go included) in every shell; keep an .envrc the user already has
+if [ ! -f "/workspaces/.envrc" ]; then
+    cp /workspaces/.envrc.shared /workspaces/.envrc
 fi
+direnv allow /workspaces/.envrc
