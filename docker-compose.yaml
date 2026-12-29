@@ -7,7 +7,8 @@ services:
       POSTGRES_USER: delegator
       POSTGRES_PASSWORD: delegator
     ports:
-      - "5432:5432"
+      # This machine only: the login is a well-known superuser. The services use the compose network.
+      - "127.0.0.1:5432:5432"
     volumes:
       # DEVELOPMENT DEMO CONFIGURATION - Uses tmpfs for fast iterations
       # 

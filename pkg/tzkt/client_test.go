@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -222,6 +223,25 @@ func TestTzktClientGetDelegations(t *testing.T) {
 
 		// Assert
 		assertURLContainsParam(t, err, requestURL, "status=applied")
+	})
+
+	t.Run("it accepts a base URL with a trailing slash", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange
+		var requestURL string
+
+		server := newURLTrackingServer(t, &requestURL)
+		defer server.Close()
+
+		client := tzkt.NewClient(server.Client(), server.URL+"/")
+
+		// Act
+		_, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{})
+
+		// Assert
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(requestURL, "/v1/operations/delegations?"), requestURL)
 	})
 
 	t.Run("it excludes id.gt parameter when nil", func(t *testing.T) {

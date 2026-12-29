@@ -3,11 +3,13 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/screwyprof/delegator/pkg/httpkit"
 	"github.com/screwyprof/delegator/web/api"
@@ -17,6 +19,10 @@ import (
 
 // GetDelegationsRoute is the ServeMux pattern the handler is registered under.
 const GetDelegationsRoute = http.MethodGet + " " + "/xtz/delegations"
+
+// queryTimeout bounds the delegations query. Without it, queries blocked by a lock or a stalled
+// Postgres take the whole pool, and closing the pool at shutdown waits for them forever.
+const queryTimeout = 5 * time.Second
 
 // ErrQueryFailed wraps a store failure; the client gets a generic 500.
 var (
@@ -80,7 +86,10 @@ func (h *TezosGetDelegations) GetDelegations(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Query delegations
-	page, err := h.finder.FindDelegations(r.Context(), criteria)
+	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
+	defer cancel()
+
+	page, err := h.finder.FindDelegations(ctx, criteria)
 	if err != nil {
 		return httpkit.JSONError(api.InternalServerError(fmt.Errorf("%w: %w", ErrQueryFailed, err)))
 	}

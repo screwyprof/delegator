@@ -2,6 +2,8 @@ package bind_test
 
 import (
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -77,6 +79,53 @@ func TestCursorToken(t *testing.T) {
 			assert.ErrorIs(t, err, bind.ErrInvalidCursor, name)
 		}
 	})
+}
+
+// A query string that doesn't parse is an error: ignoring the broken part would drop a filter or
+// cursor and answer with a page the client didn't ask for.
+func TestGetDelegationsRequest(t *testing.T) {
+	t.Parallel()
+
+	bindQuery := func(query string) (api.DelegationsRequest, error) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/xtz/delegations", nil)
+		r.URL.RawQuery = query
+
+		return bind.GetDelegationsRequest(r)
+	}
+
+	t.Run("it reads every parameter", func(t *testing.T) {
+		t.Parallel()
+
+		req, err := bindQuery("year=2024&page=2&per_page=10&after=a&before=b")
+
+		require.NoError(t, err)
+		assert.Equal(t, api.DelegationsRequest{Year: 2024, Page: 2, PerPage: 10, After: "a", Before: "b"}, req)
+	})
+
+	t.Run("it rejects a malformed query string", func(t *testing.T) {
+		t.Parallel()
+
+		for _, query := range []string{"year=2024;per_page=10", "year=2024%", "after=token%zz"} {
+			_, err := bindQuery(query)
+			assert.ErrorIs(t, err, bind.ErrInvalidQuery, query)
+		}
+	})
+}
+
+// Timestamps are sent in UTC whatever zone the process runs in: pgx returns them in local time,
+// where a delegation can even fall in a different year than the one filtered by.
+func TestGetDelegationsResponseTimestampIsUTC(t *testing.T) {
+	t.Parallel()
+
+	// Arrange: 2024-12-31T23:30:00Z, as read in a zone ahead of UTC
+	berlin := time.FixedZone("CET", 3600)
+	delegation := tezos.Delegation{Timestamp: time.Date(2025, 1, 1, 0, 30, 0, 0, berlin)}
+
+	// Act
+	resp := bind.GetDelegationsResponse([]tezos.Delegation{delegation})
+
+	// Assert
+	assert.Equal(t, "2024-12-31T23:30:00Z", resp.Data[0].Timestamp)
 }
 
 // Only the cursor parameters a request actually carries become criteria options, each bound to

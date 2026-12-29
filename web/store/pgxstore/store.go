@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	pgxc "github.com/zolstein/pgx-collect"
 
 	"github.com/screwyprof/delegator/web/store/dbrow"
 	"github.com/screwyprof/delegator/web/tezos"
@@ -46,8 +46,7 @@ func (f *DelegationsFinder) FindDelegations(
 	}
 	defer rows.Close()
 
-	// Use pgx-collect for efficient row collection
-	dbDelegations, err := pgxc.CollectRows(rows, pgxc.RowToStructByName[dbrow.Delegation])
+	dbDelegations, err := pgx.CollectRows(rows, pgx.RowToStructByName[dbrow.Delegation])
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrQueryFailed, err)
 	}

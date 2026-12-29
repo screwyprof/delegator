@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 // Sentinel errors for request binding.
 var (
+	ErrInvalidQuery   = errors.New("malformed query string")
 	ErrInvalidYear    = errors.New("invalid year parameter")
 	ErrInvalidPage    = errors.New("invalid page parameter")
 	ErrInvalidPerPage = errors.New("invalid per_page parameter")
@@ -25,7 +27,12 @@ var (
 
 // GetDelegationsRequest binds HTTP request to DelegationsRequest.
 func GetDelegationsRequest(r *http.Request) (api.DelegationsRequest, error) {
-	query := r.URL.Query()
+	// Not r.URL.Query(), which silently drops any pair it can't parse: a damaged filter or cursor
+	// would look as if it was never sent.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return api.DelegationsRequest{}, fmt.Errorf("%w: %w", ErrInvalidQuery, err)
+	}
 
 	year, err := parseUintEmptyAsZero(query.Get("year"))
 	if err != nil {
@@ -171,7 +178,7 @@ func GetDelegationsResponse(delegations []tezos.Delegation) api.DelegationsRespo
 	apiDelegations := make([]api.Delegation, len(delegations))
 	for i, del := range delegations {
 		apiDelegations[i] = api.Delegation{
-			Timestamp: del.Timestamp.Format(time.RFC3339),
+			Timestamp: del.Timestamp.UTC().Format(time.RFC3339),
 			Amount:    strconv.FormatInt(del.Amount, 10),
 			Delegator: del.Delegator,
 			Level:     strconv.FormatInt(del.Level, 10),

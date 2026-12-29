@@ -10,7 +10,6 @@ require (
 	github.com/screwyprof/delegator/pkg v0.0.0
 	github.com/screwyprof/delegator/scraper v0.0.0
 	github.com/stretchr/testify v1.12.1
-	github.com/zolstein/pgx-collect v0.0.0-20260726200924-f9321240541d
 )
 
 require (
