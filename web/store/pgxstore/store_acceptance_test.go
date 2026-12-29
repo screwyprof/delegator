@@ -14,6 +14,28 @@ import (
 	"github.com/screwyprof/delegator/web/tezos"
 )
 
+// Restarting a Postgres that keeps its data in memory loses the tables. The database then answers, but
+// every request fails, so that must not count as healthy.
+func TestPing(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	db := migratortest.CreateScraperTestDatabase(t, "../../../migrator/migrations", 0)
+	t.Cleanup(db.Close)
+
+	finder := pgxstore.New(db)
+
+	// Assert: no delegations yet is fine, the scraper may still be loading them
+	require.NoError(t, finder.Ping(t.Context()))
+
+	// Act
+	_, err := db.Exec(t.Context(), "DROP TABLE delegations")
+	require.NoError(t, err)
+
+	// Assert
+	require.ErrorIs(t, finder.Ping(t.Context()), pgxstore.ErrNotReady)
+}
+
 // The log is the only place a failed query's cause shows up, so the error must carry it even when
 // the statement is already cached on the connection.
 func TestFindDelegationsReportsTheCause(t *testing.T) {

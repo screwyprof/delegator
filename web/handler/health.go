@@ -16,12 +16,12 @@ const HealthRoute = http.MethodGet + " /healthz"
 // hanging the probe.
 const healthTimeout = 2 * time.Second
 
-// Pinger reports whether a dependency answers; a *pgxpool.Pool is one.
+// Pinger reports whether a dependency can do its job; *pgxstore.DelegationsFinder is one.
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// Health serves GET /healthz: 200 while the database answers, 503 while it doesn't.
+// Health serves GET /healthz: 200 while delegations can be read, 503 while they can't.
 type Health struct {
 	db Pinger
 }
@@ -36,7 +36,7 @@ func (h *Health) AddRoutes(m *http.ServeMux) {
 	m.Handle(HealthRoute, httpkit.HandlerFunc(h.Check))
 }
 
-// Check pings the database. The cause of a failure is logged by the middleware, never sent.
+// Check pings the store. The cause of a failure is logged by the middleware, never sent.
 func (h *Health) Check(_ http.ResponseWriter, r *http.Request) http.HandlerFunc {
 	ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
 	defer cancel()

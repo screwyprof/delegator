@@ -18,6 +18,7 @@ A lightning-fast Go-based service that ingests **all** applied Tezos delegation 
 💡 **Tip:** Run `make help` to see all available commands and targets.
 ### Full Data Sync
 1. **Start all services** (migrator, scraper, web API, PostgreSQL): `make run` or `make run-demo`  for a lightweight demo dataset 
+   * Postgres keeps its data in memory, so every start is a fresh one. If it restarts while the stack is up, the tables are gone: the API returns 500 and `/healthz` 503 until you run the same `make` command again, which reloads the data
 2. Watch the scraper in action: `docker compose logs -f scraper`
 3. **Query the API:**
    * **Happy path:** `curl "localhost:8080/xtz/delegations?page=2&per_page=10&year=2025"`

@@ -18,6 +18,7 @@ import (
 // Sentinel errors for store operations.
 var (
 	ErrQueryFailed = errors.New("delegation query failed")
+	ErrNotReady    = errors.New("delegations table can't be read")
 )
 
 // DelegationsFinder implements delegation querying using pgx.
@@ -28,6 +29,16 @@ type DelegationsFinder struct {
 // New creates a PostgreSQL delegations finder over pool. The caller owns pool and closes it.
 func New(pool *pgxpool.Pool) *DelegationsFinder {
 	return &DelegationsFinder{pool: pool}
+}
+
+// Ping reports whether delegations can be read, which takes more than a database that answers: the table
+// is missing until the migrator has run. An empty table is fine.
+func (f *DelegationsFinder) Ping(ctx context.Context) error {
+	if _, err := f.pool.Exec(ctx, "SELECT FROM delegations LIMIT 1"); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotReady, err)
+	}
+
+	return nil
 }
 
 // FindDelegations queries delegations based on the provided criteria
