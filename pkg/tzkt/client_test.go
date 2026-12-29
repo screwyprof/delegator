@@ -204,6 +204,26 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		assertSortedByAscendingID(t, err, requestURL)
 	})
 
+	t.Run("it requests only applied delegations", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange
+		var requestURL string
+
+		server := newURLTrackingServer(t, &requestURL)
+		defer server.Close()
+
+		client := newClientWithServer(server)
+
+		// Act
+		_, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+			Limit: 10,
+		})
+
+		// Assert
+		assertURLContainsParam(t, err, requestURL, "status=applied")
+	})
+
 	t.Run("it excludes id.gt parameter when nil", func(t *testing.T) {
 		t.Parallel()
 

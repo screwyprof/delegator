@@ -6,7 +6,7 @@ This document captures _what_ the service **must** do (“requirements”) and _
 
 ## 1. Goals
 
-* Deliver a self-contained service that collects **all Tezos delegation operations** and exposes them via a public HTTP API.
+* Deliver a self-contained service that collects **all applied Tezos delegation operations** and exposes them via a public HTTP API.
 * Showcase clean software design, test-driven development, and pragmatic **Go** craftsmanship within a single repository that can be evaluated quickly by reviewers.
 * Run locally with minimal setup (Makefile + Docker Compose) and avoid overwhelming the upstream TzKT API (exact rate limits to be confirmed during implementation).
 
@@ -16,7 +16,7 @@ This document captures _what_ the service **must** do (“requirements”) and _
 
 1. **Delegation Collector (“Scraper”)**
    * Poll the endpoint `GET /v1/operations/delegations` on `https://api.tzkt.io`.
-   * Persist, for every delegation operation:
+   * Persist, for every **applied** delegation operation (failed, backtracked and skipped ones changed nothing on chain, and the API has no field to tell them apart):
      * `timestamp` (ISO-8601 UTC)
      * `amount` (mutez, kept as integer string)
      * `delegator` (sender’s address)

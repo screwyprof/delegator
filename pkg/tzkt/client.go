@@ -23,6 +23,10 @@ const (
 	// ascending order returns the next contiguous batch, and callers checkpoint on the last id.
 	queryParamSortAsc = "sort.asc"
 	sortByID          = "id"
+	// TzKT also returns operations that were included in a block but failed, or were undone or never
+	// run because another one in their batch failed. None of those changed a delegation.
+	queryParamStatus = "status"
+	statusApplied    = "applied"
 	// Select only necessary fields to minimize payload.
 	defaultSelectFields = "id,timestamp,amount,sender,level"
 )
@@ -67,7 +71,7 @@ type Delegation struct {
 	Amount int64 `json:"amount"`
 }
 
-// GetDelegations retrieves delegations from the Tzkt API with filtering support.
+// GetDelegations retrieves applied delegations from the Tzkt API with filtering support.
 func (c *Client) GetDelegations(ctx context.Context, req DelegationsRequest) ([]Delegation, error) {
 	req.Limit = effectiveLimit(req.Limit)
 
@@ -122,6 +126,7 @@ func (c *Client) buildDelegationsURL(req DelegationsRequest) string {
 	params.Set(queryParamLimit, strconv.FormatUint(req.Limit, 10))
 	params.Set(queryParamSelect, defaultSelectFields)
 	params.Set(queryParamSortAsc, sortByID)
+	params.Set(queryParamStatus, statusApplied)
 
 	// Add filtering parameters
 	if req.IDGreaterThan != nil {

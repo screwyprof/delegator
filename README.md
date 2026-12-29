@@ -1,5 +1,5 @@
 # Delegator – Tezos Delegation Service Demo
-A lightning-fast Go-based service that ingests **all** Tezos delegation operations and exposes them through a clean, paginated HTTP API.
+A lightning-fast Go-based service that ingests **all** applied Tezos delegation operations and exposes them through a clean, paginated HTTP API. Operations that failed on chain are left out; withdrawals (removing the baker) are included.
 
 **Why Delegator?**
 * 🚀 **15s full sync**: Backfill 760k+ delegations in seconds
