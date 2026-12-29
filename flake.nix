@@ -33,8 +33,8 @@
         {
           devShells.default = pkgs.mkShell {
             packages = [
-              # 1.27.4: earlier 1.27 patches miscount coverage (golang/go#80974) or carry a net/http
-              # server crash (GO-2026-6859). flake.lock's nixpkgs decides the exact patch; it can lag
+              # 1.27.5: earlier 1.27 patches miscount coverage (golang/go#80974) or carry standard-library
+              # vulnerabilities this code reaches. flake.lock's nixpkgs decides the exact patch; it can lag
               # the Dockerfiles and CI (they build what ships): see CONTRIBUTING.md.
               pkgs.go_1_27
               pkgs.gopls
