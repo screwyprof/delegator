@@ -29,7 +29,6 @@ require (
 	github.com/peterldowns/pgtestdb v0.1.1 // indirect
 	github.com/peterldowns/pgtestdb/migrators/sqlmigrator v0.1.1 // indirect
 	github.com/rubenv/sql-migrate v1.8.1 // indirect
-	github.com/zolstein/pgx-collect v0.0.0-20260726200924-f9321240541d // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

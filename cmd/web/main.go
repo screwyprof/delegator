@@ -40,6 +40,10 @@ const (
 	healthcheckTimeout = 3 * time.Second  // whole `web healthcheck` probe
 )
 
+// maxHeaderBytes caps the request line and headers. net/http's default is 1 MB, and an unknown query
+// parameter is copied into every Link URL and the log line, so each such request cost many times that.
+const maxHeaderBytes = 16 << 10
+
 func main() {
 	// `web healthcheck` probes a running instance and exits; the image is scratch, so a container
 	// healthcheck has no curl to call /healthz with.
@@ -156,7 +160,7 @@ func run() error {
 	return nil
 }
 
-// newServer builds the HTTP server with every timeout bounded.
+// newServer builds the HTTP server with every timeout and the header size bounded.
 func newServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -165,5 +169,6 @@ func newServer(addr string, h http.Handler) *http.Server {
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
 	}
 }

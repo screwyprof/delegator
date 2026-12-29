@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -49,7 +50,7 @@ type Client struct {
 func NewClient(httpClient *http.Client, baseURL string) *Client {
 	return &Client{
 		httpClient: httpClient,
-		baseURL:    baseURL,
+		baseURL:    strings.TrimSuffix(baseURL, "/"), // the path is joined with its own slash
 	}
 }
 

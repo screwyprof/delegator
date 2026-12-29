@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +23,41 @@ func TestNewServer(t *testing.T) {
 	assert.Positive(t, server.ReadTimeout, "ReadTimeout must be set")
 	assert.Positive(t, server.WriteTimeout, "WriteTimeout must be set")
 	assert.Positive(t, server.IdleTimeout, "IdleTimeout must be set")
+}
+
+// The Link header repeats the query string up to three times and the log line escapes it, so an
+// oversized request is turned away before either is built.
+func TestNewServerRejectsOversizedRequests(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	server := httptest.NewUnstartedServer(nil)
+	server.Config = newServer("", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	server.Start()
+	t.Cleanup(server.Close)
+
+	for name, tc := range map[string]struct {
+		querySize  int
+		wantStatus int
+	}{
+		"ordinary":  {querySize: 4 << 10, wantStatus: http.StatusOK},
+		"oversized": {querySize: 64 << 10, wantStatus: http.StatusRequestHeaderFieldsTooLarge},
+	} {
+		// Act
+		req, err := http.NewRequestWithContext(
+			t.Context(), http.MethodGet, server.URL+"/?x="+strings.Repeat("a", tc.querySize), nil,
+		)
+		require.NoError(t, err, name)
+
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err, name)
+		require.NoError(t, resp.Body.Close(), name)
+
+		// Assert
+		assert.Equal(t, tc.wantStatus, resp.StatusCode, name)
+	}
 }
 
 // `web healthcheck` exits zero only for a 200 from /healthz, so a container healthcheck in the
