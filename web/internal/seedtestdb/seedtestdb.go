@@ -116,7 +116,7 @@ func (m *seededMigrator) seedDemoData(ctx context.Context, dbURL string) error {
 	}
 	defer pool.Close()
 
-	// Set the demo checkpoint for seeding (always overwrite for consistent seeding). TzKT ids are
+	// Set the demo checkpoint for seeding (always overwrite for consistent seeding). Levels are
 	// positive; a negative TEST_CHECKPOINT would otherwise wrap to a huge uint64 checkpoint.
 	if m.demoCheckpoint < 0 {
 		return fmt.Errorf("%w: %d", ErrNegativeCheckpoint, m.demoCheckpoint)

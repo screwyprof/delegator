@@ -66,14 +66,14 @@ func TestCursorToken(t *testing.T) {
 		for name, token := range map[string]string{
 			"empty":            "",
 			"not base64":       "!!!",
-			"unknown version":  encode("v0:0:1736935205000000:5"),
-			"missing fields":   encode("v1:0:1736935205000000"),
-			"extra fields":     encode("v1:0:1736935205000000:5:6"),
-			"non-numeric year": encode("v1:y:1736935205000000:5"),
-			"non-numeric time": encode("v1:0:soon:5"),
-			"non-numeric id":   encode("v1:0:1736935205000000:five"),
-			"time before 0001": encode("v1:0:-9223372036854775808:5"),
-			"time after 9999":  encode("v1:0:9223372036854775807:5"),
+			"unknown version":  encode("v1:0:1736935205000000:5"),
+			"missing fields":   encode("v2:0:1736935205000000"),
+			"extra fields":     encode("v2:0:1736935205000000:5:6"),
+			"non-numeric year": encode("v2:y:1736935205000000:5"),
+			"non-numeric time": encode("v2:0:soon:5"),
+			"non-numeric id":   encode("v2:0:1736935205000000:five"),
+			"time before 0001": encode("v2:0:-9223372036854775808:5"),
+			"time after 9999":  encode("v2:0:9223372036854775807:5"),
 		} {
 			_, err := bind.DecodeCursor(token, 0)
 			assert.ErrorIs(t, err, bind.ErrInvalidCursor, name)

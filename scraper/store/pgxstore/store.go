@@ -16,12 +16,12 @@ import (
 
 // Sentinel errors for store operations.
 var (
-	ErrTransactionFailed     = errors.New("transaction failed")
-	ErrTempTableFailed       = errors.New("temporary table operation failed")
-	ErrCopyFailed            = errors.New("bulk copy operation failed")
-	ErrInsertFailed          = errors.New("insert operation failed")
-	ErrCheckpointFailed      = errors.New("checkpoint update failed")
-	ErrLastProcessedIDFailed = errors.New("failed to get last processed ID")
+	ErrTransactionFailed        = errors.New("transaction failed")
+	ErrTempTableFailed          = errors.New("temporary table operation failed")
+	ErrCopyFailed               = errors.New("bulk copy operation failed")
+	ErrInsertFailed             = errors.New("insert operation failed")
+	ErrCheckpointFailed         = errors.New("checkpoint update failed")
+	ErrLastProcessedLevelFailed = errors.New("failed to get last processed level")
 )
 
 // Store implements scraper.Store interface using pgx.
@@ -34,20 +34,20 @@ func New(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-// LastProcessedID returns the last processed delegation ID (checkpoint).
-func (s *Store) LastProcessedID(ctx context.Context) (int64, error) {
-	var lastID int64
+// LastProcessedLevel returns the level of the last block whose delegations are all stored (checkpoint).
+func (s *Store) LastProcessedLevel(ctx context.Context) (int64, error) {
+	var lastLevel int64
 
-	err := s.pool.QueryRow(ctx, "SELECT COALESCE(last_id, 0) FROM scraper_checkpoint").Scan(&lastID)
+	err := s.pool.QueryRow(ctx, "SELECT last_level FROM scraper_checkpoint").Scan(&lastLevel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
 
 	if err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrLastProcessedIDFailed, err)
+		return 0, fmt.Errorf("%w: %w", ErrLastProcessedLevelFailed, err)
 	}
 
-	return lastID, nil
+	return lastLevel, nil
 }
 
 // SaveBatch saves a batch of delegations using pgx CopyFrom for maximum performance
@@ -129,7 +129,7 @@ func (s *Store) insertFromTempToMain(ctx context.Context, tx pgx.Tx) error {
 		INSERT INTO delegations (id, timestamp, amount, delegator, level, year)
 		SELECT id, timestamp, amount, delegator, level, year
 		FROM temp_delegations
-		ON CONFLICT (id) DO NOTHING
+		ON CONFLICT (level, id) DO NOTHING
 	`)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInsertFailed, err)
@@ -138,15 +138,15 @@ func (s *Store) insertFromTempToMain(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-// updateCheckpoint updates the scraper checkpoint with the highest delegation ID.
+// updateCheckpoint updates the scraper checkpoint with the batch's last level.
 func (s *Store) updateCheckpoint(ctx context.Context, tx pgx.Tx, delegations []scraper.Delegation) error {
-	// Since delegations are sorted by ID, the last one has the highest ID
-	checkpointID := delegations[len(delegations)-1].ID
+	// Batches are whole blocks ordered by level
+	checkpoint := delegations[len(delegations)-1].Level
 
 	_, err := tx.Exec(ctx, `
-		INSERT INTO scraper_checkpoint (single_row, last_id) VALUES (TRUE, $1) 
-		ON CONFLICT (single_row) DO UPDATE SET last_id = $1
-	`, checkpointID)
+		INSERT INTO scraper_checkpoint (single_row, last_level) VALUES (TRUE, $1) 
+		ON CONFLICT (single_row) DO UPDATE SET last_level = $1
+	`, checkpoint)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrCheckpointFailed, err)
 	}

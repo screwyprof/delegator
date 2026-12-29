@@ -37,12 +37,12 @@ If you inspect the repo tree you’ll notice the directories _shout_ their purpo
 2. **Compression threshold**  
    Gzip kicks in around six rows; Go's `http.Client` decompresses transparently – no code required.
 3. **Pagination flavours**  
-   Offset, `timestamp.ge`, and `id.gt` filters were explored via the API docs and quick `curl` tests. `id.gt` proved stateless, deterministic, and suitable for both back-fill and live polling—making it the clear winner.
+   Offset, `timestamp.ge`, and `id.gt` filters were explored via the API docs and quick `curl` tests. `id.gt` proved stateless, deterministic, and suitable for both back-fill and live polling—making it the clear winner. **Update:** it isn't stable for good. TzKT has renumbered its ids more than once, so paging is by block level now (`level.gt`), see §3.3.
 
 ### 2.3 Implementation Highlights
 * **Explicit error categories** – the client surfaces network, status-code, and decoding issues separately so the scraper can decide when to retry or abort.
 * **Tests** – cover common failure modes and include an acceptance test against the real API.
-* **Essential filters implemented** – request struct supports `limit`, `offset`, `id.gt`, and `timestamp.ge`, covering every pattern the scraper needs for back-fill and live polling.
+* **Essential filters implemented** – request struct supports `limit`, `level.gt` and `level.le`, covering every pattern the scraper needs for back-fill and live polling.
 
 ---
 
@@ -57,9 +57,10 @@ Three files—`scraper.go` (contracts), `service.go` (engine), `subscriber.go` (
 ### 3.3 Key Decisions
 | Area | Choice | Why |
 |------|--------|-----|
-| **Pagination** | **Unified `id.gt` filter** (TzKT parameter "ID greater than") drives both back-fill and live polling | Avoids the previously-considered dual code paths (time-based back-fill with `timestamp.ge` + ID-based live polling), eliminating state-drift edge cases. |
+| **Pagination** | **Unified `level.gt` filter** (block level greater than; originally `id.gt`) drives both back-fill and live polling | Avoids the previously-considered dual code paths (time-based back-fill with `timestamp.ge` + ID-based live polling), eliminating state-drift edge cases. A level names the same block for good, while TzKT ids get renumbered. A full page may end mid-block, so its last block is left for the next batch. |
+| **Finality** | Read up to two blocks behind the newest | Tezos can still replace the newest two blocks, which left duplicates of delegations that moved. New ones show up about 12 s later. Each TzKT response names the newest block its server has (`Tzkt-Level` header), and that is what decides, since servers can be out of step. |
 | **Batch size** | **10,000** (configurable; tests use smaller values for speed) | Matches the default in code. Integration tests dial it down to keep CI snappy. |
-| **Poll interval** | **10 s** | One call every 10 s (0.1 req/s) stays safely under the 10 req/s free-tier limit and still exceeds the 8 s Tezos block time–so we never miss a delegation. |
+| **Poll interval** | **10 s** | One call every 10 s (0.1 req/s) stays safely under the 10 req/s free-tier limit and is close to the 6 s Tezos block time, so new delegations show up quickly. The checkpoint, not the interval, is what makes sure none is missed. |
 | **Options** | Functional options set chunk size & poll interval; clock injection keeps tests deterministic | Keeps constructor minimal |
 | **Event streaming** | 7 event types covering complete scraper lifecycle | Eliminates callbacks and logger dependencies, enabling pure business logic with composable observability. |
 | **Storage boundary** | `Store` interface with atomic `SaveBatch()` | Simplified from transaction-based approach; allows mock-first TDD with cleaner semantics. |
@@ -108,7 +109,7 @@ Switching from `pgx.Batch` to **`pgx.CopyFrom`** (with `ON CONFLICT DO NOTHING`)
 
 ### 3.9 Key Take-Aways
 
-- Unified `id.gt` pagination keeps back-fill and live polling on the same path.
+- Unified `level.gt` pagination keeps back-fill and live polling on the same path.
 - Event streaming decouples business logic from logging/observability.
 - `CopyFrom` bulk insert gives **~7×** speed-up vs `pgx.Batch`.
 - 10k-row chunks + 10s ticker stay well below free-tier limits.

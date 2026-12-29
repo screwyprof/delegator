@@ -24,14 +24,14 @@ const schemaHashPrefix = "schema_only_"
 // SQL queries.
 const (
 	initCheckpointSQL = `
-		INSERT INTO scraper_checkpoint (single_row, last_id) 
+		INSERT INTO scraper_checkpoint (single_row, last_level) 
 		VALUES (TRUE, $1)
 		ON CONFLICT (single_row) DO NOTHING`
 
 	setCheckpointSQL = `
-		INSERT INTO scraper_checkpoint (single_row, last_id) 
+		INSERT INTO scraper_checkpoint (single_row, last_level) 
 		VALUES (TRUE, $1)
-		ON CONFLICT (single_row) DO UPDATE SET last_id = EXCLUDED.last_id`
+		ON CONFLICT (single_row) DO UPDATE SET last_level = EXCLUDED.last_level`
 )
 
 // Migration-related errors.
@@ -93,7 +93,7 @@ func ApplyMigrations(ctx context.Context, pool *pgxpool.Pool, migrationsDir stri
 	return ApplyMigrationsDB(ctx, db, migrationsDir)
 }
 
-// InitializeCheckpoint initializes the scraper checkpoint if not already set.
+// InitializeCheckpoint initializes the scraper checkpoint, a block level, if not already set.
 func InitializeCheckpoint(ctx context.Context, pool *pgxpool.Pool, initialCheckpoint uint64) error {
 	_, err := pool.Exec(ctx, initCheckpointSQL, initialCheckpoint)
 	if err != nil {

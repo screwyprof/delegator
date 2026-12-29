@@ -13,7 +13,8 @@ import (
 // ErrInvalidConfig reports a configuration value that parsed but can't be used.
 var ErrInvalidConfig = errors.New("invalid configuration")
 
-// maxChunkSize is the most delegations TzKT returns per request; it answers a larger limit with 400.
+// maxChunkSize is the most delegations TzKT returns per request (tzkt.MaxLimit; config packages import
+// nothing of ours). It answers a larger limit with 400.
 const maxChunkSize = 10000
 
 // Config holds all configuration loaded from environment variables.

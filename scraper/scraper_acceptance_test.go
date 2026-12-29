@@ -89,7 +89,7 @@ func runScraperUntilPollingStarts(
 			cancel()
 		}),
 		scraper.OnPollingSyncCompleted(func(e scraper.PollingSyncCompleted) {
-			t.Logf("Polling cycle: %d delegations fetched, checkpoint: %d", e.Fetched, e.CheckpointID)
+			t.Logf("Polling cycle: %d delegations fetched, checkpoint: %d", e.Fetched, e.CheckpointLevel)
 		}),
 		scraper.OnPollingShutdown(func(e scraper.PollingShutdown) {
 			t.Logf("Polling shutdown: %v", e.Reason)
@@ -159,12 +159,12 @@ func assertCheckpointAdvanced(t *testing.T, testDB *pgxpool.Pool, startCheckpoin
 
 	var finalCheckpoint int64
 
-	err := testDB.QueryRow(t.Context(), "SELECT COALESCE(last_id, 0) FROM scraper_checkpoint").Scan(&finalCheckpoint)
+	err := testDB.QueryRow(t.Context(), "SELECT last_level FROM scraper_checkpoint").Scan(&finalCheckpoint)
 	require.NoError(t, err)
 	assert.Greater(t, finalCheckpoint, startCheckpoint, "Checkpoint should have advanced beyond starting point")
 }
 
-// assertFirstDelegationAfterCheckpoint verifies first delegation ID is greater than checkpoint.
+// assertFirstDelegationAfterCheckpoint verifies the first delegation is in a block after the checkpoint.
 func assertFirstDelegationAfterCheckpoint(
 	t *testing.T,
 	testDB *pgxpool.Pool,
@@ -172,28 +172,28 @@ func assertFirstDelegationAfterCheckpoint(
 ) {
 	t.Helper()
 
-	var firstID int64
+	var firstLevel int64
 
-	err := testDB.QueryRow(t.Context(), "SELECT id FROM delegations ORDER BY id ASC LIMIT 1").Scan(&firstID)
+	err := testDB.QueryRow(t.Context(), "SELECT min(level) FROM delegations").Scan(&firstLevel)
 	require.NoError(t, err)
-	assert.Greater(t, firstID, startCheckpoint, "First stored delegation should be after checkpoint")
+	assert.Greater(t, firstLevel, startCheckpoint, "First stored delegation should be after checkpoint")
 }
 
-// assertLastDelegationMatchesCheckpoint verifies last delegation ID matches final checkpoint.
+// assertLastDelegationMatchesCheckpoint verifies the last delegation's block matches the final checkpoint.
 func assertLastDelegationMatchesCheckpoint(t *testing.T, testDB *pgxpool.Pool) {
 	t.Helper()
 
-	var lastID int64
+	var lastLevel int64
 
-	err := testDB.QueryRow(t.Context(), "SELECT id FROM delegations ORDER BY id DESC LIMIT 1").Scan(&lastID)
+	err := testDB.QueryRow(t.Context(), "SELECT max(level) FROM delegations").Scan(&lastLevel)
 	require.NoError(t, err)
 
 	var finalCheckpoint int64
 
-	err = testDB.QueryRow(t.Context(), "SELECT COALESCE(last_id, 0) FROM scraper_checkpoint").Scan(&finalCheckpoint)
+	err = testDB.QueryRow(t.Context(), "SELECT last_level FROM scraper_checkpoint").Scan(&finalCheckpoint)
 	require.NoError(t, err)
 
-	assert.Equal(t, lastID, finalCheckpoint, "Last delegation ID should match final checkpoint")
+	assert.Equal(t, lastLevel, finalCheckpoint, "Last delegation level should match final checkpoint")
 }
 
 // assertTimestampsAreValid verifies stored timestamps are valid.

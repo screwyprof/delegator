@@ -58,8 +58,9 @@ func GetDelegationsRequest(r *http.Request) (api.DelegationsRequest, error) {
 	}, nil
 }
 
-// cursorVersion prefixes every token so the format can change without misreading old links.
-const cursorVersion = "v1"
+// cursorVersion prefixes every token so old links can be refused. v2: migration 004 reloaded every
+// delegation under its current TzKT id, so a v1 position could skip or repeat some.
+const cursorVersion = "v2"
 
 // EncodeCursor renders a cursor as the opaque, URL-safe token used in after/before links.
 // The token records the year filter it was issued under, so it can't be replayed against a

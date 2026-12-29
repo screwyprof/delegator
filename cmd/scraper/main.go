@@ -100,13 +100,13 @@ func setupEventLogging(ctx context.Context, events <-chan scraper.Event, log *sl
 		scraper.OnBackfillStarted(func(event scraper.BackfillStarted) {
 			log.InfoContext(ctx, "Backfill started",
 				slog.String("startedAt", event.StartedAt.Format(logger.BritishTimeFormat)),
-				slog.Int64("checkpointID", event.CheckpointID),
+				slog.Int64("checkpointLevel", event.CheckpointLevel),
 			)
 		}),
 		scraper.OnBackfillSyncCompleted(func(event scraper.BackfillSyncCompleted) {
 			log.InfoContext(ctx, "Backfill batch completed",
 				slog.Int("fetched", event.Fetched),
-				slog.Int64("checkpointID", event.CheckpointID),
+				slog.Int64("checkpointLevel", event.CheckpointLevel),
 				slog.Uint64("chunkSize", event.ChunkSize),
 			)
 		}),
@@ -132,7 +132,7 @@ func setupEventLogging(ctx context.Context, events <-chan scraper.Event, log *sl
 			if event.Fetched > 0 {
 				log.InfoContext(ctx, "Polling cycle completed",
 					slog.Int("fetched", event.Fetched),
-					slog.Int64("checkpointID", event.CheckpointID),
+					slog.Int64("checkpointLevel", event.CheckpointLevel),
 					slog.Uint64("chunkSize", event.ChunkSize),
 				)
 			} else {

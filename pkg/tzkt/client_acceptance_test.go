@@ -26,14 +26,17 @@ func TestTzktClientRealAPI(t *testing.T) {
 		Timeout: testCfg.HTTPTimeout,
 	}, testCfg.BaseURL)
 
-	// Act - Call the real Tzkt API from a fixed, old id, so the data is the same every run
-	delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
-		Limit:         testCfg.Limit,
-		IDGreaterThan: &testCfg.AfterID,
+	// Act - Call the real Tzkt API from a fixed, old level, so the data is the same every run
+	page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		Limit:            testCfg.Limit,
+		LevelGreaterThan: &testCfg.AfterLevel,
 	})
 
 	// Assert - Verify we get valid delegation data structure
 	require.NoError(t, err)
+	assert.Greater(t, page.HeadLevel, testCfg.AfterLevel, "the response should name its server's newest block")
+
+	delegations := page.Delegations
 	assert.Len(
 		t,
 		delegations,

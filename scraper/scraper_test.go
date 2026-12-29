@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestServiceBackfillBehavior(t *testing.T) {
 
 		// Assert
 		assertDelegationsWereSaved(t, savedBatchesCh, expectedDelegations)
-		assertCheckpointAdvancedTo(t, store, 2)
+		assertCheckpointAdvancedTo(t, store, 102)
 	})
 
 	t.Run("it updates checkpoint after successful batch", func(t *testing.T) {
@@ -57,7 +58,7 @@ func TestServiceBackfillBehavior(t *testing.T) {
 		<-done
 
 		// Assert
-		assertCheckpointAdvancedTo(t, store, 5)
+		assertCheckpointAdvancedTo(t, store, 105)
 	})
 
 	t.Run("it processes multiple batches sequentially", func(t *testing.T) {
@@ -78,7 +79,7 @@ func TestServiceBackfillBehavior(t *testing.T) {
 
 		// Assert
 		assertDelegationsWereSaved(t, savedBatchesCh, expectedDelegations)
-		assertCheckpointAdvancedTo(t, store, 3)
+		assertCheckpointAdvancedTo(t, store, 103)
 	})
 
 	t.Run("it handles API errors during backfill", func(t *testing.T) {
@@ -178,7 +179,7 @@ func TestServicePollingBehavior(t *testing.T) {
 		server := apiWithPollingResponses(pollWithDelegation(6))
 		defer server.Close()
 
-		store := storeWithCheckpoint(5) // Start with checkpoint at 5
+		store := storeWithCheckpoint(105) // block 105 is stored
 		clock, svc := clockControlledPolling(server, store)
 
 		// Act
@@ -186,7 +187,7 @@ func TestServicePollingBehavior(t *testing.T) {
 
 		// Assert
 		assertPollFoundDelegations(t, cycles[0], 1)
-		assertCheckpointAdvancedTo(t, store, 6)
+		assertCheckpointAdvancedTo(t, store, 106)
 	})
 
 	t.Run("it handles API errors during polling", func(t *testing.T) {
@@ -282,9 +283,20 @@ func emptyPoll() string {
 
 func pollWithDelegation(id int64) string {
 	return fmt.Sprintf(
-		`[{"id":%d,"timestamp":"2024-01-01T00:00:00Z","amount":1000000,"sender":{"address":"tz1abc"},"level":100}]`,
-		id,
+		`[{"id":%d,"timestamp":"2024-01-01T00:00:00Z","amount":1000000,"sender":{"address":"tz1abc"},"level":%d}]`,
+		id, 100+id,
 	)
+}
+
+// farAhead is a head level that makes every block in these tests final.
+const farAhead = 1_000_000
+
+// withLevel makes next's responses come from a server at level farAhead.
+func withLevel(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Tzkt-Level", strconv.Itoa(farAhead))
+		next(w, r)
+	}
 }
 
 // Test setup helpers
@@ -296,18 +308,7 @@ func createTestClock() *fakeClock {
 // Domain-specific test builders for expressing business scenarios
 
 func apiWithDelegations(delegations ...tzkt.Delegation) *httptest.Server {
-	responses := make([]string, 0, len(delegations)+1)
-	for _, d := range delegations {
-		responses = append(
-			responses,
-			fmt.Sprintf(`[{"id":%d,"timestamp":"%s","amount":%d,"sender":{"address":"%s"},"level":%d}]`,
-				d.ID, d.Timestamp.Format(time.RFC3339), d.Amount, d.Sender.Address, d.Level),
-		)
-	}
-
-	responses = append(responses, endOfBackfill())
-
-	return createTestServer(responses)
+	return httptest.NewServer(&fakeChain{head: farAhead, delegations: delegations})
 }
 
 func apiWithPollingResponses(pollResponses ...string) *httptest.Server {
@@ -321,7 +322,7 @@ func apiWithPollingResponses(pollResponses ...string) *httptest.Server {
 func apiWithPollingErrors() *httptest.Server {
 	callCount := 0
 
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return httptest.NewServer(withLevel(func(w http.ResponseWriter, _ *http.Request) {
 		callCount++
 		if callCount == 1 {
 			// First call (backfill) succeeds with empty response
@@ -364,8 +365,8 @@ func storeCapturingBatches() (chan []scraper.Delegation, *mockStore) {
 	return savedBatchesCh, store
 }
 
-func storeWithCheckpoint(checkpointID int64) *mockStore {
-	return createTestStore(checkpointID, nil)
+func storeWithCheckpoint(checkpoint int64) *mockStore {
+	return createTestStore(checkpoint, nil)
 }
 
 func scraperOneDelegationPerBatch() func(*httptest.Server, *mockStore) *scraper.Service {
@@ -382,7 +383,7 @@ func clockControlledPolling(server *httptest.Server, store *mockStore) (*fakeClo
 	svc := scraper.NewService(client, store,
 		scraper.WithClock(clock),
 		scraper.WithPollInterval(1*time.Millisecond),
-		scraper.WithChunkSize(1),
+		scraper.WithChunkSize(2), // more than the one delegation each response holds: a page that isn't full
 	)
 
 	return clock, svc
@@ -430,11 +431,11 @@ func assertDelegationsWereSaved(t *testing.T, savedBatchesCh chan []scraper.Dele
 	}
 }
 
-func assertCheckpointAdvancedTo(t *testing.T, store *mockStore, expectedID int64) {
+func assertCheckpointAdvancedTo(t *testing.T, store *mockStore, expectedLevel int64) {
 	t.Helper()
-	checkpoint, err := store.LastProcessedID(t.Context())
+	checkpoint, err := store.LastProcessedLevel(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, expectedID, checkpoint, "Checkpoint should advance to delegation ID %d", expectedID)
+	assert.Equal(t, expectedLevel, checkpoint, "Checkpoint should advance to level %d", expectedLevel)
 }
 
 func assertEmptyPollOccurred(t *testing.T, cycle scraper.PollingSyncCompleted) {
@@ -445,7 +446,7 @@ func assertEmptyPollOccurred(t *testing.T, cycle scraper.PollingSyncCompleted) {
 func assertPollFoundDelegations(t *testing.T, cycle scraper.PollingSyncCompleted, expectedCount int) {
 	t.Helper()
 	assert.Equal(t, expectedCount, cycle.Fetched, "Expected poll to fetch %d delegations", expectedCount)
-	assert.Positive(t, cycle.CheckpointID, "Expected valid checkpoint ID")
+	assert.Positive(t, cycle.CheckpointLevel, "Expected valid checkpoint level")
 }
 
 func assertBackfillFailedWithAPIError(t *testing.T, errorCh <-chan error) {
@@ -493,6 +494,11 @@ func runBackfillExpectingError(t *testing.T, svc *scraper.Service) <-chan error 
 		scraper.OnBackfillError(func(e scraper.BackfillError) {
 			errorCh <- e.Err
 
+			cancel()
+		}),
+		// A backfill that finishes had no error: closing the channel fails the test instead of hanging it.
+		scraper.OnBackfillDone(func(scraper.BackfillDone) {
+			close(errorCh)
 			cancel()
 		}),
 	)
@@ -582,7 +588,7 @@ func runPollingExpectingError(t *testing.T, svc *scraper.Service, clock *fakeClo
 // apiFailingOnceThen answers the first request with a 500, then serves responses in order.
 func apiFailingOnceThen(responses ...string) *httptest.Server {
 	failed := false
-	next := sequencedResponses(responses)
+	next := withLevel(sequencedResponses(responses))
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !failed {
@@ -598,7 +604,7 @@ func apiFailingOnceThen(responses ...string) *httptest.Server {
 }
 
 func createTestServer(responses []string) *httptest.Server {
-	return httptest.NewServer(sequencedResponses(responses))
+	return httptest.NewServer(withLevel(sequencedResponses(responses)))
 }
 
 // sequencedResponses serves responses in order, then empty pages.
@@ -623,10 +629,10 @@ func createErrorServer() *httptest.Server {
 	}))
 }
 
-func createTestStore(lastID int64, onSave func(ctx context.Context, batch []scraper.Delegation) error) *mockStore {
+func createTestStore(lastLevel int64, onSave func(ctx context.Context, batch []scraper.Delegation) error) *mockStore {
 	return &mockStore{
-		lastID: lastID,
-		onSave: onSave,
+		lastLevel: lastLevel,
+		onSave:    onSave,
 	}
 }
 
@@ -647,19 +653,19 @@ func (f *fakeClock) Now() time.Time {
 
 // mockStore implements Store interface for testing.
 type mockStore struct {
-	lastID int64
-	onSave func(ctx context.Context, batch []scraper.Delegation) error
+	lastLevel int64
+	onSave    func(ctx context.Context, batch []scraper.Delegation) error
 }
 
-func (m *mockStore) LastProcessedID(_ context.Context) (int64, error) {
-	return m.lastID, nil
+func (m *mockStore) LastProcessedLevel(_ context.Context) (int64, error) {
+	return m.lastLevel, nil
 }
 
 func (m *mockStore) SaveBatch(ctx context.Context, batch []scraper.Delegation) error {
 	if m.onSave != nil {
 		err := m.onSave(ctx, batch)
 		if err == nil && len(batch) > 0 {
-			m.lastID = batch[len(batch)-1].ID
+			m.lastLevel = batch[len(batch)-1].Level
 		}
 
 		return err
@@ -669,9 +675,9 @@ func (m *mockStore) SaveBatch(ctx context.Context, batch []scraper.Delegation) e
 		return nil
 	}
 
-	// simulate checkpoint update to highest ID in batch
-	newCheckpoint := batch[len(batch)-1].ID
-	m.lastID = newCheckpoint
+	// simulate checkpoint update to the last level in batch
+	newCheckpoint := batch[len(batch)-1].Level
+	m.lastLevel = newCheckpoint
 
 	return nil
 }
@@ -801,7 +807,7 @@ func runPollingCapturingShutdown(t *testing.T, svc *scraper.Service) scraper.Pol
 func assertBackfillStartedEvent(t *testing.T, event scraper.BackfillStarted) {
 	t.Helper()
 	assert.False(t, event.StartedAt.IsZero(), "Backfill should have a valid start time")
-	assert.GreaterOrEqual(t, event.CheckpointID, int64(0), "Backfill should have a valid starting checkpoint ID")
+	assert.GreaterOrEqual(t, event.CheckpointLevel, int64(0), "Backfill should have a valid starting checkpoint level")
 }
 
 func assertBackfillSyncCompletedEvents(t *testing.T, events []scraper.BackfillSyncCompleted, expectedCount int) {
@@ -810,7 +816,13 @@ func assertBackfillSyncCompletedEvents(t *testing.T, events []scraper.BackfillSy
 
 	for i, event := range events {
 		assert.Positive(t, event.Fetched, "Sync event %d should have fetched some records", i)
-		assert.GreaterOrEqual(t, event.CheckpointID, int64(0), "Sync event %d should have a valid checkpoint ID", i)
+		assert.GreaterOrEqual(
+			t,
+			event.CheckpointLevel,
+			int64(0),
+			"Sync event %d should have a valid checkpoint level",
+			i,
+		)
 		assert.Positive(t, event.ChunkSize, "Sync event %d should have a valid chunk size", i)
 	}
 }

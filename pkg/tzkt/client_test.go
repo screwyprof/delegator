@@ -48,13 +48,13 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		client := newClientWithServer(server)
 
 		// Act
-		delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
 			Limit: 2,
 		})
 
 		// Assert
-		assertDelegationsReceived(t, err, delegations, 2)
-		assertParsedDelegationsMatch(t, expectedDelegations, delegations)
+		assertDelegationsReceived(t, err, page.Delegations, 2)
+		assertParsedDelegationsMatch(t, expectedDelegations, page.Delegations)
 	})
 
 	t.Run("it handles malformed URL", func(t *testing.T) {
@@ -64,12 +64,12 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		client := tzkt.NewClient(&http.Client{}, "http://a b.com/") // Invalid URL with space
 
 		// Act
-		delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
 			Limit: 10,
 		})
 
 		// Assert
-		assertAPIError(t, err, tzkt.ErrMalformedRequest, delegations)
+		assertAPIError(t, err, tzkt.ErrMalformedRequest, page.Delegations)
 	})
 
 	t.Run("it handles HTTP request failure", func(t *testing.T) {
@@ -79,12 +79,12 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		client := tzkt.NewClient(&http.Client{}, "http://invalid-nonexistent-domain.local")
 
 		// Act
-		delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
 			Limit: 10,
 		})
 
 		// Assert
-		assertAPIError(t, err, tzkt.ErrHTTPRequestFailed, delegations)
+		assertAPIError(t, err, tzkt.ErrHTTPRequestFailed, page.Delegations)
 	})
 
 	t.Run("it handles unexpected status code", func(t *testing.T) {
@@ -97,12 +97,12 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		client := newClientWithServer(server)
 
 		// Act
-		delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
 			Limit: 10,
 		})
 
 		// Assert
-		assertAPIError(t, err, tzkt.ErrUnexpectedStatus, delegations)
+		assertAPIError(t, err, tzkt.ErrUnexpectedStatus, page.Delegations)
 	})
 
 	t.Run("it handles malformed response body", func(t *testing.T) {
@@ -115,12 +115,12 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		client := newClientWithServer(server)
 
 		// Act
-		delegations, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
+		page, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
 			Limit: 10,
 		})
 
 		// Assert
-		assertAPIError(t, err, tzkt.ErrMalformedResponseBody, delegations)
+		assertAPIError(t, err, tzkt.ErrMalformedResponseBody, page.Delegations)
 	})
 
 	t.Run("it uses provided limit when specified", func(t *testing.T) {
@@ -183,7 +183,7 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		assertSelectParameterContainsAllRequiredFields(t, err, requestURL)
 	})
 
-	t.Run("it requests delegations in ascending id order", func(t *testing.T) {
+	t.Run("it requests delegations in ascending level order", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange
@@ -193,16 +193,17 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		defer server.Close()
 
 		client := newClientWithServer(server)
-		idFilter := int64(12345)
+		after, upTo := int64(12345), int64(12400)
 
 		// Act
 		_, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
-			Limit:         10,
-			IDGreaterThan: &idFilter,
+			Limit:            10,
+			LevelGreaterThan: &after,
+			LevelAtMost:      &upTo,
 		})
 
 		// Assert
-		assertSortedByAscendingID(t, err, requestURL)
+		assertSortedByAscendingLevel(t, err, requestURL)
 	})
 
 	t.Run("it requests only applied delegations", func(t *testing.T) {
@@ -244,7 +245,7 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		assert.True(t, strings.HasPrefix(requestURL, "/v1/operations/delegations?"), requestURL)
 	})
 
-	t.Run("it excludes id.gt parameter when nil", func(t *testing.T) {
+	t.Run("it leaves out the level filters when nil", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange
@@ -261,10 +262,10 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		})
 
 		// Assert
-		assertIDFilterNotPresent(t, err, requestURL)
+		assertLevelFiltersNotPresent(t, err, requestURL)
 	})
 
-	t.Run("it includes id.gt parameter when specified", func(t *testing.T) {
+	t.Run("it includes the level filters when specified", func(t *testing.T) {
 		t.Parallel()
 
 		// Arrange
@@ -274,16 +275,67 @@ func TestTzktClientGetDelegations(t *testing.T) {
 		defer server.Close()
 
 		client := newClientWithServer(server)
-		idFilter := int64(12345)
+		after, upTo := int64(12345), int64(12400)
 
 		// Act
 		_, err := client.GetDelegations(t.Context(), tzkt.DelegationsRequest{
-			Limit:         10,
-			IDGreaterThan: &idFilter,
+			Limit:            10,
+			LevelGreaterThan: &after,
+			LevelAtMost:      &upTo,
 		})
 
 		// Assert
-		assertIDFilterPresent(t, err, requestURL, idFilter)
+		require.NoError(t, err)
+		assertLevelFiltersPresent(t, requestURL, after, upTo)
+	})
+}
+
+// The page says how far the server that answered had got, which is what finality is judged by.
+func TestTzktClientPageLevel(t *testing.T) {
+	t.Parallel()
+
+	// A response as TzKT sends it, so a wrong field name in Delegation can't go unnoticed.
+	const body = `[{"id":1098907648,"timestamp":"2018-06-30T19:30:27Z","amount":25079312620,` +
+		`"sender":{"address":"tz1Wit2PqodvPeuRRhdQXmkrtU8e8bRYZecd"},"level":109}]`
+
+	serve := func(t *testing.T, level string) *tzkt.Client {
+		t.Helper()
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if level != "" {
+				w.Header().Set("Tzkt-Level", level)
+			}
+
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(server.Close)
+
+		return newClientWithServer(server)
+	}
+
+	t.Run("it returns the delegations and the server's level", func(t *testing.T) {
+		t.Parallel()
+
+		page, err := serve(t, "16451126").GetDelegations(t.Context(), tzkt.DelegationsRequest{})
+
+		require.NoError(t, err)
+		assert.Equal(t, int64(16451126), page.HeadLevel)
+		assert.Equal(t, []tzkt.Delegation{createTestDelegation(t, delegationFixture{
+			ID:        1098907648,
+			Level:     109,
+			Timestamp: "2018-06-30T19:30:27Z",
+			Address:   "tz1Wit2PqodvPeuRRhdQXmkrtU8e8bRYZecd",
+			Amount:    25079312620,
+		})}, page.Delegations)
+	})
+
+	t.Run("it fails when the response doesn't name a level", func(t *testing.T) {
+		t.Parallel()
+
+		for _, level := range []string{"", "soon"} {
+			_, err := serve(t, level).GetDelegations(t.Context(), tzkt.DelegationsRequest{})
+			assert.ErrorIs(t, err, tzkt.ErrUnknownLevel, "level %q", level)
+		}
 	})
 }
 
@@ -313,6 +365,7 @@ func successHandler(t *testing.T, delegations []tzkt.Delegation) http.HandlerFun
 
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Tzkt-Level", "1000")
 		w.WriteHeader(http.StatusOK)
 
 		response, err := json.Marshal(delegations)
@@ -336,6 +389,7 @@ func newServerWithInvalidJSON(t *testing.T) *httptest.Server {
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Tzkt-Level", "1000")
 		w.WriteHeader(http.StatusOK)
 		_, err := w.Write([]byte(`{"invalid json": broken`))
 		assert.NoError(t, err, "Failed to write malformed response")
@@ -349,6 +403,7 @@ func newURLTrackingServer(t *testing.T, urlCapture *string) *httptest.Server {
 		*urlCapture = r.URL.String()
 
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Tzkt-Level", "1000")
 		w.WriteHeader(http.StatusOK)
 		_, err := w.Write([]byte(`[]`))
 		assert.NoError(t, err, "Failed to write response")
@@ -388,36 +443,33 @@ func assertSelectParameterContainsAllRequiredFields(t *testing.T, err error, req
 
 	requiredFields := []string{"id", "timestamp", "amount", "sender", "level"}
 
-	assert.Contains(t, requestURL, "select=", "Expected URL to contain select parameter")
-
-	for _, field := range requiredFields {
-		assert.Contains(t, requestURL, field,
-			"Expected select parameter to include required field: %s", field)
-	}
+	u, parseErr := url.Parse(requestURL)
+	require.NoError(t, parseErr)
+	assert.ElementsMatch(t, requiredFields, strings.Split(u.Query().Get("select"), ","))
 }
 
-// assertSortedByAscendingID checks the request pins TzKT's order rather than relying on its
-// default: with id.gt + limit, only ascending order returns the next contiguous batch, and
-// callers checkpoint on the last delegation's id.
-func assertSortedByAscendingID(t *testing.T, err error, requestURL string) {
+// assertSortedByAscendingLevel checks the request pins TzKT's order rather than relying on its
+// default: with level.gt + limit, only ascending order returns the next contiguous batch, and
+// callers checkpoint on the last delegation's level.
+func assertSortedByAscendingLevel(t *testing.T, err error, requestURL string) {
 	t.Helper()
 	require.NoError(t, err)
 
 	u, parseErr := url.Parse(requestURL)
 	require.NoError(t, parseErr)
-	assert.Equal(t, "id", u.Query().Get("sort.asc"), "Expected an explicit ascending id sort")
+	assert.Equal(t, "level", u.Query().Get("sort.asc"), "Expected an explicit ascending level sort")
 }
 
-func assertIDFilterNotPresent(t *testing.T, err error, requestURL string) {
+func assertLevelFiltersNotPresent(t *testing.T, err error, requestURL string) {
 	t.Helper()
 	require.NoError(t, err)
-	assert.NotContains(t, requestURL, "id.gt", "Expected no ID-based continuation filtering when not specified")
+	assert.NotContains(t, requestURL, "level.gt", "Expected no lower bound when not specified")
+	assert.NotContains(t, requestURL, "level.le", "Expected no upper bound when not specified")
 }
 
-func assertIDFilterPresent(t *testing.T, err error, requestURL string, expectedID int64) {
+func assertLevelFiltersPresent(t *testing.T, requestURL string, after, upTo int64) {
 	t.Helper()
-	require.NoError(t, err)
 
-	expectedParam := fmt.Sprintf("id.gt=%d", expectedID)
-	assert.Contains(t, requestURL, expectedParam, "Expected continuation from ID %d", expectedID)
+	assert.Contains(t, requestURL, fmt.Sprintf("level.gt=%d", after))
+	assert.Contains(t, requestURL, fmt.Sprintf("level.le=%d", upTo))
 }
