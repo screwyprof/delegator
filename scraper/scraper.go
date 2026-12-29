@@ -12,10 +12,11 @@ import (
 
 // Sentinel errors for failure cases.
 var (
-	ErrCheckpointRetrieval = errors.New("checkpoint retrieval failed")
-	ErrAPIRequestFailed    = errors.New("API request failed")
-	ErrSaveBatchFailed     = errors.New("save batch failed")
-	ErrBlockTooLarge       = errors.New("block has more delegations than one request returns")
+	ErrCheckpointRetrieval   = errors.New("checkpoint retrieval failed")
+	ErrAPIRequestFailed      = errors.New("API request failed")
+	ErrSaveBatchFailed       = errors.New("save batch failed")
+	ErrBlockTooLarge         = errors.New("block has more delegations than one request returns")
+	ErrCheckpointBeyondChain = errors.New("checkpoint is beyond the newest block")
 )
 
 // Default configuration values.
@@ -27,9 +28,7 @@ const (
 // Client fetches delegations from the API
 // ---------------------------------------.
 type Client interface {
-	GetDelegations(ctx context.Context, req tzkt.DelegationsRequest) ([]tzkt.Delegation, error)
-	// HeadLevel returns the level of the newest block.
-	HeadLevel(ctx context.Context) (int64, error)
+	GetDelegations(ctx context.Context, req tzkt.DelegationsRequest) (tzkt.DelegationsPage, error)
 }
 
 // Store provides persistence operations for delegation data.

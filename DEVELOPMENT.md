@@ -58,9 +58,9 @@ Three files—`scraper.go` (contracts), `service.go` (engine), `subscriber.go` (
 | Area | Choice | Why |
 |------|--------|-----|
 | **Pagination** | **Unified `level.gt` filter** (block level greater than; originally `id.gt`) drives both back-fill and live polling | Avoids the previously-considered dual code paths (time-based back-fill with `timestamp.ge` + ID-based live polling), eliminating state-drift edge cases. A level names the same block for good, while TzKT ids get renumbered. A full page may end mid-block, so its last block is left for the next batch. |
-| **Finality** | Read up to two blocks behind the newest | Tezos can still replace the newest two blocks, which left duplicates of delegations that moved. New ones show up about 12 s later. |
+| **Finality** | Read up to two blocks behind the newest | Tezos can still replace the newest two blocks, which left duplicates of delegations that moved. New ones show up about 12 s later. Each TzKT response names the newest block its server has (`Tzkt-Level` header), and that is what decides, since servers can be out of step. |
 | **Batch size** | **10,000** (configurable; tests use smaller values for speed) | Matches the default in code. Integration tests dial it down to keep CI snappy. |
-| **Poll interval** | **10 s** | Two calls every 10 s (0.2 req/s) stay safely under the 10 req/s free-tier limit and still exceeds the 8 s Tezos block time–so we never miss a delegation. |
+| **Poll interval** | **10 s** | One call every 10 s (0.1 req/s) stays safely under the 10 req/s free-tier limit and is close to the 6 s Tezos block time, so new delegations show up quickly. The checkpoint, not the interval, is what makes sure none is missed. |
 | **Options** | Functional options set chunk size & poll interval; clock injection keeps tests deterministic | Keeps constructor minimal |
 | **Event streaming** | 7 event types covering complete scraper lifecycle | Eliminates callbacks and logger dependencies, enabling pure business logic with composable observability. |
 | **Storage boundary** | `Store` interface with atomic `SaveBatch()` | Simplified from transaction-based approach; allows mock-first TDD with cleaner semantics. |

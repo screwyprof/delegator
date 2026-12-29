@@ -37,7 +37,7 @@ type Config struct {
 }
 
 // New loads all configuration from environment variables. Like env.Must, it panics on invalid
-// configuration: from a checkpoint beyond the chain the scraper would wait forever without an error.
+// configuration, so an id left over from before the checkpoint was a level is refused before it is stored.
 func New() Config {
 	cfg := env.Must(env.ParseAs[Config]())
 

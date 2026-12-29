@@ -18,7 +18,7 @@ import (
 const (
 	defaultLimit     = 100
 	delegationsPath  = "/v1/operations/delegations"
-	headPath         = "/v1/head"
+	levelHeader      = "Tzkt-Level"
 	queryParamLimit  = "limit"
 	queryParamSelect = "select"
 	// Pin ascending level order instead of relying on TzKT's default: with level.gt + limit only
@@ -42,6 +42,7 @@ var (
 	ErrHTTPRequestFailed     = errors.New("http request failed")
 	ErrUnexpectedStatus      = errors.New("unexpected HTTP status code")
 	ErrMalformedResponseBody = errors.New("malformed response body")
+	ErrUnknownLevel          = errors.New("response does not say which block level it is from")
 )
 
 // Client represents a Tzkt API client.
@@ -77,42 +78,26 @@ type Delegation struct {
 	Amount int64 `json:"amount"`
 }
 
+// DelegationsPage is one response from TzKT.
+type DelegationsPage struct {
+	Delegations []Delegation
+	// HeadLevel is the newest block the server that answered had. TzKT's servers aren't always equally
+	// up to date, so how final these delegations are can only be judged by this, not by another response.
+	HeadLevel int64
+}
+
 // GetDelegations retrieves applied delegations from the Tzkt API with filtering support.
-func (c *Client) GetDelegations(ctx context.Context, req DelegationsRequest) ([]Delegation, error) {
+func (c *Client) GetDelegations(ctx context.Context, req DelegationsRequest) (DelegationsPage, error) {
 	req.Limit = effectiveLimit(req.Limit)
 
-	var delegations []Delegation
-	if err := c.getJSON(ctx, c.buildDelegationsURL(req), &delegations); err != nil {
-		return nil, err
-	}
-
-	return delegations, nil
-}
-
-// HeadLevel returns the level of the newest block TzKT has indexed.
-func (c *Client) HeadLevel(ctx context.Context) (int64, error) {
-	var head struct {
-		Level int64 `json:"level"`
-	}
-
-	if err := c.getJSON(ctx, c.baseURL+headPath, &head); err != nil {
-		return 0, err
-	}
-
-	return head.Level, nil
-}
-
-// getJSON requests fullURL and decodes the response into out, with a distinct error for each way
-// that can fail.
-func (c *Client) getJSON(ctx context.Context, fullURL string, out any) error {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.buildDelegationsURL(req), nil)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrMalformedRequest, err)
+		return DelegationsPage{}, fmt.Errorf("%w: %w", ErrMalformedRequest, err)
 	}
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrHTTPRequestFailed, err)
+		return DelegationsPage{}, fmt.Errorf("%w: %w", ErrHTTPRequestFailed, err)
 	}
 	defer func() {
 		// Drain response body to enable connection reuse
@@ -121,14 +106,20 @@ func (c *Client) getJSON(ctx context.Context, fullURL string, out any) error {
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
+		return DelegationsPage{}, fmt.Errorf("%w: %d", ErrUnexpectedStatus, resp.StatusCode)
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("%w: %w", ErrMalformedResponseBody, err)
+	var page DelegationsPage
+	if err = json.NewDecoder(resp.Body).Decode(&page.Delegations); err != nil {
+		return DelegationsPage{}, fmt.Errorf("%w: %w", ErrMalformedResponseBody, err)
 	}
 
-	return nil
+	page.HeadLevel, err = strconv.ParseInt(resp.Header.Get(levelHeader), 10, 64)
+	if err != nil {
+		return DelegationsPage{}, fmt.Errorf("%w: %s header: %w", ErrUnknownLevel, levelHeader, err)
+	}
+
+	return page, nil
 }
 
 func effectiveLimit(limit uint64) uint64 {

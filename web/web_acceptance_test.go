@@ -280,7 +280,7 @@ func TestWebAPIAcceptanceBehavior(t *testing.T) {
 			defer cleanup()
 
 			client := createTestAPIClient(t)
-			forged := base64.RawURLEncoding.EncodeToString([]byte("v1:0:-9223372036854775808:1"))
+			forged := base64.RawURLEncoding.EncodeToString([]byte("v2:0:-9223372036854775808:1"))
 
 			// Act
 			req, err := http.NewRequestWithContext(

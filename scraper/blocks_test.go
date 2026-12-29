@@ -3,6 +3,7 @@ package scraper_test
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -61,6 +62,37 @@ func TestServiceReadsOnlyFinalBlocks(t *testing.T) {
 	})
 }
 
+// TzKT's servers can be out of step. One that lags may still have a block that was replaced, so what is
+// final depends on the server that sent the delegations.
+func TestServiceIgnoresUnfinalBlocksOfALaggingServer(t *testing.T) {
+	t.Parallel()
+
+	// Arrange: one server is at 105
+	chain := newFakeChain(t, 105, at(100, 1))
+	store := &recordingStore{}
+	syncUntilCaughtUp(t, chain, store, 10)
+
+	// Act: the next answers come from one at 102, which has a 101 that was replaced
+	chain.set(102, at(100, 1), at(101, 2))
+	syncUntilCaughtUp(t, chain, store, 10)
+
+	chain.set(106, at(100, 1), at(102, 2))
+	syncUntilCaughtUp(t, chain, store, 10)
+
+	// Assert
+	assert.Equal(t, []int64{1, 2}, store.ids())
+	assert.Equal(t, int64(102), store.level)
+}
+
+// A mistyped starting level would otherwise look like having caught up.
+func TestServiceReportsACheckpointBeyondTheChain(t *testing.T) {
+	t.Parallel()
+
+	svc := scraper.NewService(newFakeChain(t, 200, at(100, 1)).client(), &recordingStore{level: 201})
+
+	require.ErrorIs(t, <-runBackfillExpectingError(t, svc), scraper.ErrCheckpointBeyondChain)
+}
+
 // A page can end in the middle of a block. The checkpoint is a level, so it may only move past blocks
 // that are stored completely.
 func TestServiceStoresWholeBlocks(t *testing.T) {
@@ -71,8 +103,8 @@ func TestServiceStoresWholeBlocks(t *testing.T) {
 	}
 	want := []int64{1, 2, 3, 4, 5, 6, 7, 8}
 
-	// From one delegation per page (every block overflows it) to everything on one page.
-	for chunkSize := uint64(1); chunkSize <= 9; chunkSize++ {
+	// From one delegation per page (every block overflows it) to everything on one page; 0 is the default.
+	for chunkSize := range uint64(10) {
 		t.Run(strconv.FormatUint(chunkSize, 10)+" per page", func(t *testing.T) {
 			t.Parallel()
 
@@ -206,15 +238,16 @@ func (c *fakeChain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if r.URL.Path == "/v1/head" {
-		_ = json.NewEncoder(w).Encode(map[string]int64{"level": c.head})
-
-		return
-	}
+	w.Header().Set("Tzkt-Level", strconv.FormatInt(c.head, 10))
 
 	query := r.URL.Query()
 	after, _ := strconv.ParseInt(query.Get("level.gt"), 10, 64)
-	upTo, _ := strconv.ParseInt(query.Get("level.le"), 10, 64)
+
+	upTo, err := strconv.ParseInt(query.Get("level.le"), 10, 64)
+	if err != nil {
+		upTo = math.MaxInt64
+	}
+
 	limit, _ := strconv.Atoi(query.Get("limit"))
 
 	page := slices.DeleteFunc(slices.Clone(c.delegations), func(d tzkt.Delegation) bool {

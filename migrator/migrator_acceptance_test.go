@@ -64,8 +64,8 @@ func TestMigration003RecoversFromAnInterruptedIndexBuild(t *testing.T) {
 	require.NoError(t, err)
 	markIndexInvalid(t, pool.Config().ConnConfig.Database, "idx_delegations_timestamp_id")
 
-	// Act: the retry
-	require.NoError(t, migrator.ApplyMigrationsDB(ctx, db, "migrations"))
+	// Act: the retry. Not 004, whose TRUNCATE rebuilds every index and would hide an INVALID one.
+	require.NoError(t, migrator.ApplyMigrationsDB(ctx, db, migrationsUpTo(t, "003")))
 
 	// Assert
 	var valid bool

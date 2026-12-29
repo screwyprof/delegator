@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -290,15 +291,10 @@ func pollWithDelegation(id int64) string {
 // farAhead is a head level that makes every block in these tests final.
 const farAhead = 1_000_000
 
-// withHead answers head requests itself, so next only sees requests for delegations.
-func withHead(next http.HandlerFunc) http.HandlerFunc {
+// withLevel makes next's responses come from a server at level farAhead.
+func withLevel(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/head" {
-			_, _ = fmt.Fprintf(w, `{"level":%d}`, farAhead)
-
-			return
-		}
-
+		w.Header().Set("Tzkt-Level", strconv.Itoa(farAhead))
 		next(w, r)
 	}
 }
@@ -326,7 +322,7 @@ func apiWithPollingResponses(pollResponses ...string) *httptest.Server {
 func apiWithPollingErrors() *httptest.Server {
 	callCount := 0
 
-	return httptest.NewServer(withHead(func(w http.ResponseWriter, _ *http.Request) {
+	return httptest.NewServer(withLevel(func(w http.ResponseWriter, _ *http.Request) {
 		callCount++
 		if callCount == 1 {
 			// First call (backfill) succeeds with empty response
@@ -500,6 +496,11 @@ func runBackfillExpectingError(t *testing.T, svc *scraper.Service) <-chan error 
 
 			cancel()
 		}),
+		// A backfill that finishes had no error: closing the channel fails the test instead of hanging it.
+		scraper.OnBackfillDone(func(scraper.BackfillDone) {
+			close(errorCh)
+			cancel()
+		}),
 	)
 
 	t.Cleanup(func() {
@@ -587,7 +588,7 @@ func runPollingExpectingError(t *testing.T, svc *scraper.Service, clock *fakeClo
 // apiFailingOnceThen answers the first request with a 500, then serves responses in order.
 func apiFailingOnceThen(responses ...string) *httptest.Server {
 	failed := false
-	next := withHead(sequencedResponses(responses))
+	next := withLevel(sequencedResponses(responses))
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !failed {
@@ -603,7 +604,7 @@ func apiFailingOnceThen(responses ...string) *httptest.Server {
 }
 
 func createTestServer(responses []string) *httptest.Server {
-	return httptest.NewServer(withHead(sequencedResponses(responses)))
+	return httptest.NewServer(withLevel(sequencedResponses(responses)))
 }
 
 // sequencedResponses serves responses in order, then empty pages.
