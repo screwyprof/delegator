@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/screwyprof/delegator/migrator/migratortest"
+	scraperstore "github.com/screwyprof/delegator/scraper/store/pgxstore"
 	"github.com/screwyprof/delegator/web/store/pgxstore"
 	"github.com/screwyprof/delegator/web/tezos"
 )
@@ -34,6 +35,39 @@ func TestPing(t *testing.T) {
 
 	// Assert
 	require.ErrorIs(t, finder.Ping(t.Context()), pgxstore.ErrNotReady)
+}
+
+// The scraper's store records the first complete load, and the web store reads it.
+func TestCaughtUp(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	db := migratortest.CreateScraperTestDatabase(t, "../../../migrator/migrations", 42)
+	t.Cleanup(db.Close)
+
+	finder := pgxstore.New(db)
+
+	// Assert: a checkpoint alone only says where the load starts
+	caughtUp, err := finder.CaughtUp(t.Context())
+	require.NoError(t, err)
+	require.False(t, caughtUp)
+
+	// Act
+	require.NoError(t, scraperstore.New(db).MarkCaughtUp(t.Context()))
+
+	// Assert
+	caughtUp, err = finder.CaughtUp(t.Context())
+	require.NoError(t, err)
+	require.True(t, caughtUp)
+
+	// Act: the database is replaced by a new one, whose tables the migrator hasn't created yet
+	_, err = db.Exec(t.Context(), "DROP TABLE scraper_checkpoint")
+	require.NoError(t, err)
+
+	// Assert
+	caughtUp, err = finder.CaughtUp(t.Context())
+	require.NoError(t, err)
+	require.False(t, caughtUp)
 }
 
 // The log is the only place a failed query's cause shows up, so the error must carry it even when

@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/screwyprof/delegator/web/store/dbrow"
@@ -20,6 +21,9 @@ var (
 	ErrQueryFailed = errors.New("delegation query failed")
 	ErrNotReady    = errors.New("delegations table can't be read")
 )
+
+// undefinedTable is the SQLSTATE for a query on a table that doesn't exist.
+const undefinedTable = "42P01"
 
 // DelegationsFinder implements delegation querying using pgx.
 type DelegationsFinder struct {
@@ -39,6 +43,26 @@ func (f *DelegationsFinder) Ping(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// CaughtUp reports whether the scraper has loaded the whole history into this database once. A
+// database without tables is a new one, so that is a no rather than an error.
+func (f *DelegationsFinder) CaughtUp(ctx context.Context) (bool, error) {
+	var caughtUp bool
+
+	err := f.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM scraper_checkpoint WHERE caught_up_at IS NOT NULL)").
+		Scan(&caughtUp)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == undefinedTable {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrQueryFailed, err)
+	}
+
+	return caughtUp, nil
 }
 
 // FindDelegations queries delegations based on the provided criteria

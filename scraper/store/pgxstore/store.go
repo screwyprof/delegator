@@ -89,6 +89,20 @@ func (s *Store) SaveBatch(ctx context.Context, delegations []scraper.Delegation)
 	return nil
 }
 
+// MarkCaughtUp records when the whole history was first loaded; the web API's readiness reads it.
+func (s *Store) MarkCaughtUp(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO scraper_checkpoint (single_row, last_level, caught_up_at) VALUES (TRUE, 0, now())
+		ON CONFLICT (single_row) DO UPDATE SET caught_up_at = now()
+		WHERE scraper_checkpoint.caught_up_at IS NULL
+	`)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrCheckpointFailed, err)
+	}
+
+	return nil
+}
+
 // createTempTable creates a temporary table for bulk operations.
 func (s *Store) createTempTable(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `

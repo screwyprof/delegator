@@ -104,7 +104,9 @@ services:
     depends_on:
       scraper:
         condition: service_started
-    # /healthz reads the delegations table. The image is scratch (no curl), so the binary checks itself.
+    # Shows in `docker ps` whether delegations can be read; Compose does nothing else with it. Swarm would
+    # restart the container over it, which can't repair a database. The image is scratch (no curl), so the
+    # binary checks itself.
     healthcheck:
       test: ["CMD", "/web", "healthcheck"]
       interval: 10s

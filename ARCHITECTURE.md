@@ -111,6 +111,16 @@ GET /xtz/delegations?per_page=50&year=2025&after=<cursor from rel="next">
 - **Clean architecture**: Separation of concerns across `api/`, `handler/`, `tezos/`, `store/` layers
 - **Request-scoped error tracking**: HTTP context error propagation for observability
 
+**Health and probes**: three different questions, told apart by who acts on the answer.
+
+| | Question | Acted on by | Here |
+|---|---|---|---|
+| **Health check** | Is it working, and what is broken? | People and alerts | `/healthz`: 503 when delegations can't be read |
+| **Readiness probe** | Are this copy's answers good enough to send it traffic? | A load balancer | `/readyz`: 503 until the history has been loaded once |
+| **Liveness probe** | Is the process stuck for good? | An orchestrator, by restarting it | None; a TCP check on the port does |
+
+Readiness doesn't go back when the scraper falls behind (slightly old data beats none) or when Postgres can't be asked (all copies share it, so all would be taken out at once). Using `/healthz` as a probe would do exactly that, or restart every copy over a database problem.
+
 ---
 
 ## 4. Data Architecture
@@ -133,7 +143,8 @@ CREATE TABLE delegations (
 -- Resumable processing checkpoint
 CREATE TABLE scraper_checkpoint (
     single_row BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (single_row = TRUE),
-    last_level BIGINT NOT NULL               -- Last block whose delegations are all stored
+    last_level BIGINT NOT NULL,              -- Last block whose delegations are all stored
+    caught_up_at TIMESTAMP WITH TIME ZONE    -- First complete load, NULL until then
 );
 
 -- Pagination sort key (timestamp DESC, id DESC), unfiltered and per year. Covering the full
@@ -233,7 +244,7 @@ ConnectTimeout: 10s      # Don't wait too long for new connections
 - Version injection and build metadata
 
 ### 6.2 Current Limitations
-- No metrics endpoints or health checks
+- No metrics endpoint
 - Development storage (tmpfs) not production-ready
 - No circuit breakers or sophisticated retry strategies  
 - No authentication or TLS termination
@@ -307,7 +318,6 @@ The system follows [twelve-factor app](https://12factor.net) methodology with **
 - Enhanced error documentation and examples
 
 ### 10.2 Operations & Monitoring
-- Health endpoints (`/healthz`, `/ready`)
 - Prometheus metrics (`/metrics`)
 - Distributed tracing (OpenTelemetry)
 - Alerting and dashboards

@@ -14,6 +14,7 @@ import (
 var (
 	ErrCheckpointRetrieval   = errors.New("checkpoint retrieval failed")
 	ErrAPIRequestFailed      = errors.New("API request failed")
+	ErrMarkCaughtUp          = errors.New("recording the first complete load failed")
 	ErrSaveBatchFailed       = errors.New("save batch failed")
 	ErrBlockTooLarge         = errors.New("block has more delegations than one request returns")
 	ErrCheckpointBeyondChain = errors.New("checkpoint is beyond the newest block")
@@ -37,6 +38,8 @@ type Store interface {
 	LastProcessedLevel(ctx context.Context) (int64, error)
 	// SaveBatch saves a batch of whole blocks, ordered by level, and moves the checkpoint to its last level.
 	SaveBatch(ctx context.Context, delegations []Delegation) error
+	// MarkCaughtUp records that the whole history has been loaded once. Later calls change nothing.
+	MarkCaughtUp(ctx context.Context) error
 }
 
 // SyncResult contains the results of a sync batch operation.
